@@ -1,0 +1,17 @@
+--- a/tests/grease-plan/check.pi
++++ b/tests/grease-plan/check.pi
+@@ -280,3 +280,14 @@
+ check("baseline-reordered", reordered_payload, "FIXTURE_PASS", 1, 1, admitted, admitted)
+ check("controlled-reordered", reordered_payload, "FIXTURE_PASS", 1, 1, admitted, admitted)
+ check("controlled-restored", original_payload, "FIXTURE_PASS", 1, 1, admitted, admitted)
++
++# Restore just the requested primary model. The same probe must tell the
++# two earlier refusals apart without inspecting their earlier diagnostics.
++def restore_model(proposal ∈ bytes) → bytes:
++    original ∈ bytes ← b"target\tmiro-c67\n"
++    if int(proposal.count(original)) != 1:
++        raise AssertionError("missing or ambiguous target")
++    return proposal.replace(original, b"target\tmiro-a1\n")
++
++check("restore-one-after-exchange", restore_model(swapped_payload), "PLAN-TARGET-ABI", 0, 0, admitted, admitted)
++check("restore-one-after-partial", restore_model(partial_payload), "FIXTURE_PASS", 1, 1, admitted, admitted)

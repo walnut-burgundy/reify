@@ -1,0 +1,12 @@
+--- a/Dispatch.idric
++++ b/Dispatch.idric
+@@ -18,0 +19,6 @@
++omit_last_edit : List Text → Text → List Text → Text
++omit_last_edit earlier round_id later =
++  let header = amendment_marker ++ "A" ++ round_id ++ ", round R" ++ round_id ++ ", sequence 2:"
++      instruction = "Replace L" ++ round_id ++ "'s R42 Copper time with 19 minutes." in
++    unlines (earlier ++ (header :: instruction :: later))
++
+@@ -45 +51 @@
+-                Right (Retarget earlier later original (packet earlier new_round later) Refl)
++                Right (Retarget earlier later original (omit_last_edit earlier new_round later) Refl)

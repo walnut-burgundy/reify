@@ -1,0 +1,14 @@
+1/1: Building Dispatch (Dispatch.idric)
+Error: While processing right hand side of wrong_source. When unifying:
+    Change "packet A" "42" "41"
+and:
+    Change "packet B" "42" "41"
+Mismatch between: "packet A" and "packet B".
+
+Dispatch:67:25--67:33
+ 63 |     Left reason ⇒ refuse reason
+ 64 |     Right change ⇒ putStr (result change)
+ 65 |
+ 66 | wrong_source : Change "packet A" "42" "41" → Change "packet B" "42" "41"
+ 67 | wrong_source evidence = evidence
+                              ^^^^^^^^

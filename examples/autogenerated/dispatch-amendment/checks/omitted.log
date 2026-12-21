@@ -1,0 +1,10 @@
+1/1: Building Dispatch (Dispatch.idric)
+Error: While processing right hand side of retarget. Can't solve constraint between: "'s R" ++ (new_round ++ fromString " Copper time with 19 minutes.") and "'s R42 Copper time with 19 minutes.".
+
+Dispatch:51:97--51:101
+ 47 |             then Left "Ambiguous amendment"
+ 48 |             else case decEq source (packet earlier old_round later) of
+ 49 |               No _ ⇒ Left "Inconsistent amendment or unsupported packet format"
+ 50 |               Yes original ⇒
+ 51 |                 Right (Retarget earlier later original (omit_last_edit earlier new_round later) Refl)
+                                                                                                      ^^^^

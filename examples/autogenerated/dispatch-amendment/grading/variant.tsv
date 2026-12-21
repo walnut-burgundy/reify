@@ -1,0 +1,2 @@
+variant_family	variant_id	parent_id	parent_sha256	transformation	parameters	scope	preconditions	generator_revision	seed	result_sha256
+dispatch	lane-challenged-other-round	lane-corrected	5263b5c79fb6f95a75d58c4249af6dfb0d10a44c01fa7529d852c1ab7e39d613	retarget	42->41	signed-amendment	one-A42,two-R42,one-L42	cf7e44e5d4489a622a6d5cc6438f06bef4a77d3803aba08c34c284c1a728c491	-	0c721523646e59086f5ebc3194d0d8328d1ba57d91d1cd6945344ee27672d787

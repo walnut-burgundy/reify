@@ -1,0 +1,12 @@
+case	input	from	to	expectation	exit	stdout_bytes	check
+forward	inputs/lane-corrected.txt	42	41	inputs/lane-challenged-other-round.txt	0	1698	PASS
+reverse	checks/forward.txt	41	42	inputs/lane-corrected.txt	0	1698	PASS
+second	inputs/second.txt	7	103	inputs/second-expected.txt	0	216	PASS
+second-reverse	checks/second.txt	103	7	inputs/second.txt	0	208	PASS
+unchanged	inputs/lane-corrected.txt	42	42	inputs/lane-corrected.txt	0	1698	PASS
+duplicate	inputs/duplicate.txt	42	41	refuse	1	0	PASS
+inconsistent	inputs/inconsistent.txt	42	41	refuse	1	0	PASS
+incomplete	inputs/incomplete.txt	42	41	refuse	1	0	PASS
+missing	inputs/lane-challenged.txt	42	41	refuse	1	0	PASS
+wrong-round	inputs/lane-corrected.txt	10	41	refuse	1	0	PASS
+invalid	inputs/lane-corrected.txt	42	x	refuse	1	0	PASS

@@ -1,0 +1,102 @@
+module Swap
+
+import Data.List
+import Data.List1
+import Data.Text
+import Decidable.Equality
+import System
+import System.File
+
+-- The two permitted readings of these four fields. The A1 request only
+-- authorizes one. The other is a useful test of the consumer.
+choice primary_device one_of
+  a1
+  c67
+
+other : primary_device → primary_device
+other a1 = c67
+other c67 = a1
+
+model : primary_device → Text
+model a1 = "miro-a1"
+model c67 = "miro-c67"
+
+abi : primary_device → Text
+abi a1 = "armeabi-v7a"
+abi c67 = "arm64-v8a"
+
+record Row where
+  constructor Field
+  key : Text
+  value : Text
+
+-- Every replacement reads the same assignment. No emitted value is scanned again.
+fill : primary_device → Row → Text
+fill primary row =
+  let replacement = case key row of
+        "target"        ⇒ model primary
+        "target_abi"    ⇒ abi primary
+        "companion"     ⇒ model (other primary)
+        "companion_abi" ⇒ abi (other primary)
+        _               ⇒ value row in
+    key row ++ "\t" ++ replacement
+
+render : primary_device → List Row → Text
+render primary rows = unlines (map (fill primary) rows)
+
+record Exchange (source : Text) where
+  constructor ExchangeRoles
+  rows : List Row
+  original : primary_device
+  input_matches : source = render original rows
+  result : Text
+  both_pairs_moved : result = render (other original) rows
+
+read_row : Text → Either Text Row
+read_row line =
+  case forget (split (≟ '\t') line) of
+    [name, content] ⇒
+      if name ≟ "" || content ≟ "" then Left "Empty field"
+      else Right (Field name content)
+    _ ⇒ Left "Expected a two-column plan"
+
+required : List Text
+required = ["target", "target_abi", "companion", "companion_abi"]
+
+read_layout : Text → Either Text (List Row)
+read_layout source = do
+  rows ← traverse read_row (lines source)
+  let keys = map key rows
+  let schema = any (\row ⇒ key row ≟ "schema" && value row ≟ "kitchen-grease-leaf-plan-v1") rows
+  if not (nub keys ≟ keys)
+     then Left "Duplicate field"
+     else if not (all (\name ⇒ elem name keys) required)
+             then Left "Missing role field"
+             else if schema then Right rows else Left "Unsupported plan schema"
+
+exchange : (source : Text) → Either Text (Exchange source)
+exchange source = do
+  rows ← read_layout source
+  case decEq source (render a1 rows) of
+    Yes witness ⇒ Right (ExchangeRoles rows a1 witness (render c67 rows) Refl)
+    No _ ⇒ case decEq source (render c67 rows) of
+      Yes witness ⇒ Right (ExchangeRoles rows c67 witness (render a1 rows) Refl)
+      No _ ⇒ Left "Inconsistent device pair, ABI or line endings"
+
+-- Only the file and terminal actions depend on external I/O.
+covering
+refuse : Text → IO ()
+refuse reason = do
+  _ ← fPutStrLn stderr reason
+  exitFailure
+
+covering
+main : IO ()
+main = do
+  [_, path] ← getArgs
+    | _ ⇒ refuse "Expected a build plan path"
+  Right source ← readFile path
+    | Left problem ⇒ refuse (show problem)
+  case exchange source of
+    Left reason ⇒ refuse reason
+    Right change ⇒ putStr (result change)

@@ -1,0 +1,4 @@
+generator	case	expected	actual	sends	dispatches
+Swap.idric	restore-one-after-exchange	PLAN-TARGET-ABI	PLAN-TARGET-ABI	0	0
+Swap.idric	restore-one-after-partial	FIXTURE_PASS	FIXTURE_PASS	1	1
+target-only.diff	restore-one-after-exchange	PLAN-TARGET-ABI	FIXTURE_PASS	1	1
