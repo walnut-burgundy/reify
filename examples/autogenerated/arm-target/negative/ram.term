@@ -1,0 +1,2 @@
+too_small : Plan Thumb2 "0000803f0000004000008040" 11
+too_small = Checked 4 Refl 4 Refl Oh Oh

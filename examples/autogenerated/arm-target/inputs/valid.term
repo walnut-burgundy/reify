@@ -1,0 +1,2 @@
+valid : Plan Arm64 "0000803f0000004000008040" 12
+valid = Checked 8 Refl 4 Refl Oh Oh

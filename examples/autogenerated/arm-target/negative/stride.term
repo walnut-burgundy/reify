@@ -1,0 +1,2 @@
+bad_stride : Plan Arm64 "0000803f0000004000008040" 12
+bad_stride = Checked 8 Refl 8 Refl Oh Oh

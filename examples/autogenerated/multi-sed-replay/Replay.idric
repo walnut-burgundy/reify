@@ -103,13 +103,39 @@ build_cases swap inputs directory = do
   run "unterminated" (fixture "unterminated") invalid
 
 covering
-main : IO ()
-main = do
-  [_, dispatch, swap, examples, directory] ← getArgs
-    | _ ⇒ fail_check "expected DISPATCH SWAP EXAMPLES NEW_DIRECTORY"
-  if all (isPrefixOf "/") [dispatch, swap, examples, directory] then pure ()
+arm_cases : Text → Text → Text → IO ()
+arm_cases retarget inputs directory = do
+  let fixture = \name ⇒ inputs ++ "/" ++ name ++ ".tsv"
+  let run = check_case retarget directory
+  let thumb = fixture "thumb2"
+  let small = Refuses "Three Float32 values need 12 bytes"
+  run "to-arm64" [thumb, "arm64"] (Matches (fixture "arm64"))
+  run "back-to-thumb" [directory ++ "/to-arm64.stdout", "thumb2"] (Matches thumb)
+  run "budget-only" [thumb, "thumb2", "24"] (Matches (fixture "roomier"))
+  run "new-data" [fixture "other-thumb2", "arm64"] (Matches (fixture "other-arm64"))
+  run "thumb-short" [thumb, "thumb2", "11"] small
+  run "arm64-short" [thumb, "arm64", "11"] small
+  run "wrong-mode" [fixture "a32", "arm64"] (Refuses "Inconsistent source plan")
+
+covering
+fresh : List Text → Text → IO ()
+fresh paths directory = do
+  if all (isPrefixOf "/") (directory :: paths) then pure ()
      else fail_check "use absolute paths"
   Right () ← createDir directory
     | Left problem ⇒ fail_check ("cannot create fresh directory " ++ show problem)
-  dispatch_cases dispatch (examples ++ "/dispatch-amendment/inputs") directory
-  build_cases swap (examples ++ "/grease-roles/inputs") directory
+  pure ()
+
+covering
+main : IO ()
+main = do
+  arguments ← getArgs
+  case arguments of
+    [_, "arm", retarget, inputs, directory] ⇒ do
+      fresh [retarget, inputs] directory
+      arm_cases retarget inputs directory
+    [_, dispatch, swap, examples, directory] ⇒ do
+      fresh [dispatch, swap, examples] directory
+      dispatch_cases dispatch (examples ++ "/dispatch-amendment/inputs") directory
+      build_cases swap (examples ++ "/grease-roles/inputs") directory
+    _ ⇒ fail_check "expected arm RETARGET INPUTS NEW_DIRECTORY or DISPATCH SWAP EXAMPLES NEW_DIRECTORY"

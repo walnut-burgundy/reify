@@ -1,4 +1,4 @@
-# Replay both compiled examples
+# Replay the compiled examples
 
 [Replay.idric](Replay.idric) runs a supplied program once per case. Its pure comparison takes two byte lists and returns the first disagreement, including an early end or trailing byte. The effectful part records exit status, stdout and stderr in a fresh directory. Expected results come from independent files or literal refusal diagnostics. Each inverse consumes the actual preceding output.
 
@@ -12,11 +12,14 @@ Start the compiler as `B/runtime/bin/scheme --script B/compiler/app/idris2.so` f
 
 | Directory | Compiler arguments |
 | --- | --- |
+| X/arm-target | `--no-color --cg chez --build-dir T/a --output-dir T/bin -o retarget Retarget.idric` |
 | X/dispatch-amendment | `--no-color --cg chez --build-dir T/d --output-dir T/bin -o dispatch Dispatch.idric` |
 | X/grease-roles | `--no-color --cg chez --build-dir T/g --output-dir T/bin -o swap Swap.idric` |
 | X/multi-sed-replay | `--no-color --cg chez --build-dir T/r --output-dir T/bin -o replay Replay.idric` |
 
-Run `T/bin/replay T/bin/dispatch T/bin/swap X T/captures`. It requires absolute paths and creates T/captures itself. Each named case leaves .stdout and .stderr files. Exit 0 requires [all 20 results](results.txt). The eleven dispatch cases include six refusals. The nine plan cases include four refusals. Each refusal requires exit 1, zero stdout bytes and the specified diagnostic. The two successful inverse checks for each example compare against the original.
+For the first example, compile Retarget and Replay only. Run `T/bin/replay arm T/bin/retarget X/arm-target/inputs T/arm-captures`. The [seven ARM cases](../arm-target/results.txt) compare target changes, a budget change, a different buffer, two insufficient budgets and an ARM-state input in place of Thumb.
+
+For the other two examples, run `T/bin/replay T/bin/dispatch T/bin/swap X T/captures`. It requires absolute paths and creates T/captures itself. Each named case leaves .stdout and .stderr files. Exit 0 requires [all 20 results](results.txt). The eleven dispatch cases include six refusals. The nine plan cases include four refusals. Each refusal requires exit 1, zero stdout bytes and the specified diagnostic. The two successful inverse checks for each example compare against the original.
 
 ## Challenge the checker
 

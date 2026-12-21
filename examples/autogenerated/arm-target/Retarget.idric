@@ -1,0 +1,108 @@
+module Retarget
+
+import Data.Maybe
+import Data.So
+import Data.Text
+import System
+import System.File
+
+data Target = Thumb2 | Arm64
+
+pointer_size : Target → Number
+pointer_size Thumb2 = 4
+pointer_size Arm64 = 8
+
+profile : Target → List Text
+profile Thumb2 =
+  [ "abi\tarmeabi-v7a"
+  , "elf\tELF32 ARM"
+  , "ick\tarm-linux-gnueabi-gcc -march=armv7-a -mthumb -mfpu=neon -mfloat-abi=softfp" ]
+profile Arm64 =
+  [ "abi\tarm64-v8a"
+  , "elf\tELF64 AArch64"
+  , "ick\taarch64-linux-gnu-gcc -ffixed-x18" ]
+
+-- The second Float32 starts one element into the buffer, on either target.
+float32_bytes : Number
+float32_bytes = 4
+
+buffer_bytes : Number
+buffer_bytes = 3 × float32_bytes
+
+three_float32_words : Text → Bool
+three_float32_words payload =
+  length (unpack payload) ≟ 2 × buffer_bytes && all isHexDigit (unpack payload)
+
+record Plan (target : Target) (payload : Text) (budget : Integer) where
+  constructor Checked
+  pointer_bytes : Number
+  correct_pointer : pointer_bytes = pointer_size target
+  offset : Number
+  correct_offset : offset = Retarget.float32_bytes
+  fits : So (budget >= cast Retarget.buffer_bytes)
+  three_words : So (Retarget.three_float32_words payload)
+
+plan : (target : Target) → (payload : Text) → (budget : Integer) →
+       Either Text (Plan target payload budget)
+plan target payload budget = do
+  Yes space ← pure (decSo (budget >= cast buffer_bytes))
+    | No _ ⇒ Left "Three Float32 values need 12 bytes"
+  Yes words_valid ← pure (decSo (Retarget.three_float32_words payload))
+    | No _ ⇒ Left "Expected three Float32 words in hex"
+  pure (Checked (pointer_size target) Refl float32_bytes Refl space words_valid)
+
+render : {target : Target} → {payload : Text} → {budget : Integer} →
+         Plan target payload budget → Text
+render {target} {payload} {budget} checked =
+  let selected = take (2 × float32_bytes) (drop (2 × offset checked) (unpack payload)) in
+    unlines (["buffer_le\t" ++ payload, "budget_bytes\t" ++ show budget] ++
+             profile target ++
+             ["pointer_bytes\t" ++ show (pointer_bytes checked),
+              "load_offset\t" ++ show (offset checked),
+              "loaded_le\t" ++ pack selected])
+
+-- Validate the entire original record before publishing any substitutions.
+retarget : Text → Target → Maybe Integer → Either Text Text
+retarget source destination override = do
+  buffer_line :: budget_line :: _ ← pure (lines source)
+    | _ ⇒ Left "Incomplete plan"
+  let payload = pack (drop (length (unpack "buffer_le\t")) (unpack buffer_line))
+  let limit = pack (drop (length (unpack "budget_bytes\t")) (unpack budget_line))
+  Just original ← pure (parseInteger limit)
+    | Nothing ⇒ Left "Invalid budget"
+  thumb ← plan Thumb2 payload original
+  arm ← plan Arm64 payload original
+  if (source ≟ render thumb) || (source ≟ render arm)
+     then do
+       selected ← plan destination payload (fromMaybe original override)
+       pure (render selected)
+     else Left "Inconsistent source plan"
+
+request : List Text → Either Text (Target, Maybe Integer)
+request ["thumb2"] = Right (Thumb2, Nothing)
+request ["arm64"] = Right (Arm64, Nothing)
+request [name, amount] = do
+  (target, _) ← request [name]
+  Just budget ← pure (parseInteger amount)
+    | Nothing ⇒ Left "Invalid budget"
+  Right (target, Just budget)
+request _ = Left "Expected thumb2 or arm64 and an optional byte budget"
+
+covering
+refuse : Text → IO ()
+refuse reason = do
+  _ ← fPutStrLn stderr reason
+  exitFailure
+
+covering
+main : IO ()
+main = do
+  _ :: path :: arguments ← getArgs
+    | _ ⇒ refuse "Expected PLAN TARGET [BUDGET_BYTES]"
+  Right (destination, budget) ← pure (request arguments)
+    | Left reason ⇒ refuse reason
+  Right source ← readFile path
+    | Left problem ⇒ refuse (show problem)
+  case retarget source destination budget of
+    Left reason ⇒ refuse reason
+    Right output ⇒ putStr output
