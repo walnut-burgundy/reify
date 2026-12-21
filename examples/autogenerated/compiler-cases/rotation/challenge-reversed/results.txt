@@ -1,0 +1,16 @@
+PASS R128 quarter-turn and inactive coordinates
+PASS R128 exact rational plane
+PASS norms and dot oracle
+PASS ordered composition and reversed inverse
+PASS four quarter-turns
+PASS rotation preserves sample dot
+PASS rank-zero identity
+PASS rank-one identity
+PASS invalid plane rank, axes and coefficients
+PASS wrong sample length rejected
+PASS zero sample denominator rejected
+PASS runtime matching space admitted
+PASS runtime rank mismatch rejected
+PASS runtime nominal space mismatch rejected
+PASS runtime frame mismatch rejected
+FAIL forward image for intersecting planes

@@ -116,6 +116,12 @@ arm_cases retarget inputs directory = do
   run "thumb-short" [thumb, "thumb2", "11"] small
   run "arm64-short" [thumb, "arm64", "11"] small
   run "wrong-mode" [fixture "a32", "arm64"] (Refuses "Inconsistent source plan")
+  run "arm64-with-budget" [thumb, "arm64", "24"] (Matches (fixture "roomier-arm64"))
+  run "restore-with-budget" [directory ++ "/arm64-with-budget.stdout", "thumb2", "12"] (Matches thumb)
+  run "wrong-loaded-word" [fixture "wrong-loaded-arm64", "thumb2"] (Refuses "Inconsistent source plan")
+  let invalid_words = Refuses "Expected three Float32 words in hex"
+  run "non-hex-in-third" [fixture "bad-hex", "arm64"] invalid_words
+  run "short-third" [fixture "short-word", "arm64"] invalid_words
 
 covering
 fresh : List Text → Text → IO ()

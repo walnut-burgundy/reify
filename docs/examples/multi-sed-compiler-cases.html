@@ -1,0 +1,126 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Multi-sed · Twelve compiler and build tests</title>
+<style>
+:root{color-scheme:light dark;--bg:#f9f7f1;--ink:#1c2b32;--muted:#536368;--rule:#ced5d2;--accent:#02645e;--box:#e3f0e9;--rust:#963813;--paper:#fffefa}
+@media(prefers-color-scheme:dark){:root{--bg:#131b20;--ink:#eff0e9;--muted:#bdc9c9;--rule:#425358;--accent:#89dbca;--box:#183b39;--rust:#ffb490;--paper:#18252c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.54 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:32px 21px 70px}h1,h2{font:normal 2.6rem/1.08 Georgia,serif;letter-spacing:-.023em;margin:.32em 0}h2{font-size:1.75rem}p{margin:.7rem 0}a{color:var(--accent);text-underline-offset:.15em}section{border-top:1px solid var(--rule);padding:23px 0 17px}header{padding-bottom:25px}
+.small,footer,small{font-size:.89rem;color:var(--muted)}.tag{color:var(--accent);font:650 .78rem/1.4 ui-monospace,monospace;letter-spacing:.065em;text-transform:uppercase}.lead{font:1.35rem/1.34 Georgia,serif}table{width:100%;border-collapse:collapse;font-size:.94rem;margin:14px 0}td,th{text-align:left;vertical-align:top;padding:8px 6px 8px 0;border-bottom:1px solid var(--rule)}th{color:var(--muted);font-size:.84rem}code{font:.93em ui-monospace,monospace;overflow-wrap:anywhere}.panel{background:var(--paper);padding:17px;border:1px solid var(--rule);border-radius:10px;margin:18px 0}
+nav{display:flex;gap:.7rem;flex-wrap:wrap;margin-top:1rem;font-size:.9rem}
+button{font:inherit;font-size:.9rem;line-height:1.3;border:1px solid var(--accent);border-radius:6px;color:var(--accent);background:transparent;padding:9px;cursor:pointer}
+.buttons{display:flex;gap:7px;flex-wrap:wrap;margin:11px 0}input{width:19px;height:19px;accent-color:var(--accent);margin:0 10px 0 0;flex-shrink:0}label{display:flex;align-items:center;padding:8px 0;cursor:pointer;border-top:1px solid var(--rule);gap:2px}label span{flex:1;font-size:.92rem}label code{font-size:.87rem;white-space:nowrap;color:var(--accent)}.diagnostic{background:var(--box);padding:13px 15px;margin-top:10px;border-radius:5px}.diagnostic b{color:var(--accent)}.diagnostic.bad b{color:var(--rust)}.diagnostic p{font-size:.97rem;margin:.25rem 0}summary{cursor:pointer;color:var(--accent);font-size:.96rem}footer{border-top:1px solid var(--rule);padding-top:17px}
+@media(max-width:480px){body{font-size:16px}h1{font-size:2rem}main{padding:21px 15px 40px}.panel{padding:11px}label span{font-size:.85rem}label code{font-size:.77rem}table{font-size:.86rem}}@media print{section{break-inside:avoid}.buttons,nav{display:none}h1{font-size:24pt}}
+</style>
+<main>
+<header><div class="tag">Multi-sed &nbsp; / &nbsp; ARM, Idriç and ai-ci</div>
+<h1>Which edits belong together?</h1>
+<p class="lead">Twelve compiler and build examples. The first one has two ways to pass the arithmetic checks. Only one performs the requested change.</p>
+<nav><a href="#symbols">Symbol swap</a><a href="#words">Arithmetic</a><a href="#memory">Memory</a><a href="#build">Builds</a><a href="#language">Source</a></nav>
+</header>
+<section id="symbols"><div class="tag">01 &nbsp; / &nbsp; Source checked · ARM outcomes predicted</div>
+<h2>Exchange two public names across two files</h2>
+<p>Exchange the exported names of Float32 subtraction and division. Update every call in the assembly test. Keep the Idriç function names, arithmetic bodies, operands, expected bits and failure labels fixed.</p>
+<p>Both functions take two Float32 arguments and return one. Leaving the wrong call behind can still produce a program that links. Uncheck the fractional call to see why.</p>
+<div class="panel"><div class="small">A checkmark exchanges the public name at that site. The right column shows the resulting symbol.</div>
+<noscript><p>Open this file in a browser with scripting enabled to try the other 63 combinations. The full swap is shown below.</p></noscript><div class="buttons"><button data-choice="111111">Full swap</button><button data-choice="111101">Miss line 122</button><button data-choice="000000">No edits</button></div>
+<label><input type="checkbox" checked><span>Export subtraction · 5</span><code>float32_div_test</code></label><label><input type="checkbox" checked><span>Export division · 9</span><code>float32_sub_test</code></label><label><input type="checkbox" checked><span>7 − 2 · 23</span><code>float32_div_test</code></label><label><input type="checkbox" checked><span>8 ÷ 2 · 31</span><code>float32_sub_test</code></label><label><input type="checkbox" checked><span>1.5 − 0.5 · 122</span><code>float32_div_test</code></label><label><input type="checkbox" checked><span>−3 ÷ 2 · 130</span><code>float32_sub_test</code></label>
+<div class="diagnostic" aria-live="polite" id="prediction"><b>Complete swap · predicted exit 0</b><p>All four calls still reach their intended operation.</p></div></div>
+<p><strong>Of 64 possible edit sets</strong>, 32 duplicate an export, 30 route at least one call to the wrong operation and two preserve the arithmetic. A no-op is one of the two. Compare the six edits independently of the executable’s result.</p>
+<details open><summary>Why a single omission matters</summary>
+<p>With only line 122 missed, both public symbols exist. The two ordinary calls still work. The fractional test now computes 1.5 ÷ 0.5 = 3, while the independent expected word still represents 1. The assembly harness assigns exit 15 to that mismatch.</p>
+<p class="small">I checked the original and swapped source with Idriç and verified that reversing the full patch restores both files byte for byte. The Idriç model enumerated 64 binding patterns. These exit codes are conditional predictions assuming all other checks pass. The two edited assembly source files differ at one call. Neither ran on ARM.</p></details>
+<p class="small"><a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/examples/Operations.idric#L5-L11">Public exports</a> · <a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/tests/arm/backend_selftest.S#L20-L34">Ordinary calls</a> · <a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/tests/arm/backend_selftest.S#L119-L133">Fractional calls</a> · <a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/src/Backend/ARMThumb/Codegen.idr#L170-L179">Duplicate check</a></p></section>
+<script type="text/plain" id="table">mask	predicted_first_difference	requested_exchange
+010101	duplicate	incomplete
+010100	duplicate	incomplete
+010111	duplicate	incomplete
+010110	duplicate	incomplete
+010001	duplicate	incomplete
+010000	duplicate	incomplete
+010011	duplicate	incomplete
+010010	duplicate	incomplete
+011101	duplicate	incomplete
+011100	duplicate	incomplete
+011111	duplicate	incomplete
+011110	duplicate	incomplete
+011001	duplicate	incomplete
+011000	duplicate	incomplete
+011011	duplicate	incomplete
+011010	duplicate	incomplete
+000101	3	incomplete
+000100	3	incomplete
+000111	3	incomplete
+000110	3	incomplete
+000001	16	incomplete
+000000	0	incomplete
+000011	15	incomplete
+000010	15	incomplete
+001101	2	incomplete
+001100	2	incomplete
+001111	2	incomplete
+001110	2	incomplete
+001001	2	incomplete
+001000	2	incomplete
+001011	2	incomplete
+001010	2	incomplete
+110101	2	incomplete
+110100	2	incomplete
+110111	2	incomplete
+110110	2	incomplete
+110001	2	incomplete
+110000	2	incomplete
+110011	2	incomplete
+110010	2	incomplete
+111101	15	incomplete
+111100	15	incomplete
+111111	0	complete
+111110	16	incomplete
+111001	3	incomplete
+111000	3	incomplete
+111011	3	incomplete
+111010	3	incomplete
+100101	duplicate	incomplete
+100100	duplicate	incomplete
+100111	duplicate	incomplete
+100110	duplicate	incomplete
+100001	duplicate	incomplete
+100000	duplicate	incomplete
+100011	duplicate	incomplete
+100010	duplicate	incomplete
+101101	duplicate	incomplete
+101100	duplicate	incomplete
+101111	duplicate	incomplete
+101110	duplicate	incomplete
+101001	duplicate	incomplete
+101000	duplicate	incomplete
+101011	duplicate	incomplete
+101010	duplicate	incomplete</script>
+<script>
+const predictions = new Map(document.getElementById("table").textContent.trim().split("\n").slice(1).map(line=>{const [mask,result]=line.split("\t");return [mask,result]}));
+const toggles=Array.from(document.querySelectorAll('input'));
+const details={"2":"Line 23 computes 7 ÷ 2 = 3.5 instead of 5.","3":"Line 31 computes 8 − 2 = 6 instead of 4.","15":"Line 122 computes 1.5 ÷ 0.5 = 3 instead of 1.","16":"Line 130 computes −3 − 2 = −5 instead of −1.","duplicate":"Both functions export the same name. The backend checks for duplicates before emitting the numerical functions.","0":"All four calls still reach their intended operation."};
+function update(){
+ const key=toggles.map((t,i)=>{t.parentElement.querySelector('code').textContent='float32_'+((i%2) ^ Number(t.checked)?'div':'sub')+'_test';return t.checked?'1':'0'}).join('');
+ const result=predictions.get(key), box=document.getElementById("prediction");
+ box.classList.toggle('bad',key!=='111111');
+ box.querySelector('b').textContent=(key==='111111'?'Complete swap':key==='000000'?'No edits':'Partial swap')+' · '+(result==='duplicate'?'predicted refusal':'predicted exit '+result);
+ box.querySelector('p').textContent=details[result]+(key==='000000'?' The requested exchange never happened.':'');
+}
+toggles.forEach(t=>t.addEventListener("change",update));
+document.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{toggles.forEach((t,i)=>t.checked=b.dataset.choice[i]==='1');update()}));
+update();
+</script><section id="words"><div class="tag">02 &nbsp; / &nbsp; Host experiment · 233 → 235 cases</div><h2>Can a carry be permanently on?</h2><p>The ARM tests check standalone carry and borrow primitives on 25 pairs each. But both chained additions carry, and both chained subtractions borrow. I changed only the chain calculations in a copy of the host reference to always add or subtract one.</p>
+<p><strong>All 932 result bytes matched.</strong> Two added rows separated the correct and deliberately wrong calculations. Let M = 4,294,967,295, the largest unsigned 32-bit word.</p>
+<table><thead><tr><th>Low words</th><th>Low result</th><th>Correct high</th><th>Forced high</th></tr></thead><tbody>
+<tr><td>M + 1</td><td>0</td><td>13</td><td>13</td></tr>
+<tr><td>0 + 0</td><td>0</td><td><b>12</b></td><td>13</td></tr>
+<tr><td>0 − 1</td><td>M</td><td>0</td><td>0</td></tr>
+<tr><td>M − 0</td><td>M</td><td><b>1</b></td><td>0</td></tr>
+</tbody></table><p>The addition pair keeps upper inputs 5 and 7. The subtraction pair keeps 1 and 0. Each pair keeps the low result constant while changing the bit that must propagate. The chain functions return the high word only.</p>
+<p class="small">This demonstrates a gap in the four chain inputs. The generated result files differed at bytes 925 and 937 after expansion. The actual ARM kernel was unchanged and was not run.</p><p class="small"><a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/examples/autogenerated/mul-word-kernels/Oracle.idr#L32-L47">Original vectors</a> · <a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/tests/source/WordKernels.idric#L32-L39">Chain functions</a></p></section><section><div class="tag">03 &nbsp; / &nbsp; Host experiment · 15 → 16 runtime checks</div><h2>Change one axis to expose reversed evaluation</h2><p>I reversed the numerical evaluator’s forward composition order in a copy of the Idriç library. All 15 runtime checks in <code>RotationTests</code> still passed. The two rotations in its composition test act on disjoint coordinate planes, (0, 1) and (2, 127). They commute.</p>
+<p>I added a check that moves the second plane to (1, 127). Start with 5 on axis 0. A quarter-turn sends it to axis 1. The next rotation, with cosine 3/5 and sine 4/5, leaves 3 on axis 1 and puts 4 on axis 127. Reverse the order and all 5 stay on axis 1. Both outputs have squared length 25.</p>
+<p><strong>The added forward-image check passed on the original evaluator and failed on the reversed copy.</strong> This result concerns numerical evaluation. A separate test already checks the stored graph.</p><p class="small"><a href="https://github.com/isomorphisms/Idric/blob/5601ad395c852602f680c953903ddfb019b6ae7f/examples/autogenerated/mathematical-rotation-export/RotationTests.idric#L77-L103">Composition test</a> · <a href="https://github.com/isomorphisms/Idric/blob/5601ad395c852602f680c953903ddfb019b6ae7f/_/examples/unified-higher-mathematics/MathematicalRotations.idric#L98-L129">Evaluator</a> · <a href="https://github.com/isomorphisms/Idric/blob/5601ad395c852602f680c953903ddfb019b6ae7f/examples/autogenerated/mathematical-rotation-export/ArtifactTests.idric#L38-L40">Graph check</a></p></section><section id="memory"><div class="tag">04 &nbsp; / &nbsp; Proposed · stack memory</div><h2>Grow the leaf from 255 to 257 slots</h2><p>At the Thumb backend’s allocation step, vary the number of distinct locals that actually reach allocation. Keep one four-byte word per slot and return the last defined word. A change to the number of source variables alone can disappear during optimization.</p>
+<table><thead><tr><th>Slots</th><th>Last byte offset</th><th>What should happen</th></tr></thead><tbody><tr><td>255</td><td>1016</td><td>Use a 1024-byte frame.</td></tr><tr><td>256</td><td>1020</td><td>Use the same frame. Its alignment padding becomes live data.</td></tr><tr><td>257</td><td>1024 requested</td><td>Refuse during allocation at the 256-slot limit.</td></tr></tbody></table>
+<p>Separately, feed the emitter an invalid 1024-byte frame with a result in slot 256. Check the out-of-frame error. The two refusals belong to different stages.</p><p class="small"><a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/src/Backend/ARMThumb/Lower.idr#L127-L146">Allocation limit</a> · <a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/src/Backend/ARMThumb/Lower.idr#L513-L533">Frame rounding</a> · <a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/src/Backend/ARMThumb/Emit.idr#L124-L131">Slot check</a></p></section><section><div class="tag">05 &nbsp; / &nbsp; Proposed · ARM framebuffer</div><h2>Change row padding and keep the picture</h2><p>The handwritten RGB565 test uses four visible pixels per row and three rows. Change stride from 12 to 16 bytes. Allocation goes from 36 to 48 bytes. Pixel (3, 2) moves from byte 30 to 38. The right answer is still green. Update row starts, padding checks and the trailing guard position. Keep two bytes per pixel, rectangle coordinates, colors and both guard values.</p><p>A global replacement of 12 also hits unrelated values, including failure number 12. A global replacement of 16 can corrupt a stack adjustment. Compare visible pixels by coordinate and verify every padding byte separately.</p><p class="small"><a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/tests/framebuffer/rgb565_oracle.S#L72-L93">Pixel address</a> · <a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/tests/framebuffer/rgb565_oracle.S#L125-L196">Fill and guards</a> · <a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/tests/framebuffer/rgb565_oracle.S#L229-L236">Storage</a></p></section><section><div class="tag">06 &nbsp; / &nbsp; Existing ai-ci test · proposed combinations</div><h2>Map the wrong page successfully</h2><p>Put L one page into a sparse file and H exactly 2³² bytes farther on. Their low 32 bits agree. On a 4 KiB page system the locations are 4,096 and 4,294,971,392. On a 16 KiB system they are 16,384 and 4,294,983,680. A truncated high offset can map successfully and read L.</p>
+<p>Vary page size and file-offset width separately. Always test the high position via <code>mmap64</code>. Only require ordinary <code>mmap</code> to reach it where <code>off_t</code> is wide enough. Keep the marker bytes and the 2³² separation fixed. A four-byte pointer alone cannot answer the question.</p><p class="small"><a href="https://github.com/isomorphisms/ai-ci/blob/55841e46537eb99310d11316761b6f685f1eaa62/native-boundary/probe.c#L109-L136">Probe</a> · <a href="https://github.com/isomorphisms/ai-ci/blob/55841e46537eb99310d11316761b6f685f1eaa62/native-boundary/README.md#L32-L61">Host, ARM and emulator scope</a></p></section><section id="build"><div class="tag">07 &nbsp; / &nbsp; Profile selection inspected · no object built</div><h2>One Android ABI, three different targets</h2><p>I read the flags exported by ai-ci’s Android make rule and compared them with the other projects. All three below can say <code>armeabi-v7a</code>, ELF32 ARM and softfp.</p>
+<table><thead><tr><th>Build route</th><th>Mode</th><th>Floating-point setting</th></tr></thead><tbody><tr><td>ai-ci Android ICK</td><td>A32</td><td>VFPv3-D16</td></tr><tr><td>ICK foundation</td><td>Thumb</td><td>NEON</td></tr><tr><td>Idriç native ARM</td><td>Thumb-2</td><td>VFPv3-D16</td></tr></tbody></table>
+<p>Bind a substitution to the consumer and build stage. Check the actual compiler invocation and object attributes. Enabling NEON does not require that every scalar function use a NEON instruction. The earlier two-target example would discard a legitimate A32 profile if used indiscriminately.</p><p class="small"><a href="https://github.com/isomorphisms/ai-ci/blob/55841e46537eb99310d11316761b6f685f1eaa62/ick-android/Makefile#L4-L22">ai-ci</a> · <a href="https://github.com/isomorphisms/ick/blob/702ccba5bc45e20e48164c7423ef85e1b5457273/.github/workflows/android-abi-foundation.yml#L95-L105">ICK</a> · <a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/Makefile#L154-L175">Native ARM</a></p></section><section><div class="tag">08 &nbsp; / &nbsp; Existing ai-ci test · proposed inverse</div><h2>Which 26 is the Android version?</h2><p>Lower the application minimum from API 26 to 25. Move both <code>__ANDROID_API__</code> and <code>__ANDROID_MIN_SDK_VERSION__</code>. Leave the declaration’s <code>introduced=26</code> and the function body’s <code>return 26</code> untouched. The negative build must report that the function requires API 26 and emit no assembly.</p><p>For an inverse control, use a synthetic declaration introduced at 25. Keep the API-25 caller and the return value 26. Now the call should be legal. A global edit of every 26 would remove the very conflict being tested.</p><p class="small"><a href="https://github.com/isomorphisms/ai-ci/blob/55841e46537eb99310d11316761b6f685f1eaa62/ick-android/Makefile#L196-L200">Build settings</a> · <a href="https://github.com/isomorphisms/ai-ci/blob/55841e46537eb99310d11316761b6f685f1eaa62/ick-android/Makefile#L224-L228">Refusal</a> · <a href="https://github.com/isomorphisms/ick/blob/702ccba5bc45e20e48164c7423ef85e1b5457273/qualification/android-boundary/bionic-availability.c#L1-L14">Declaration and value</a></p></section><section><div class="tag">09 &nbsp; / &nbsp; Existing ai-ci controls · source inspected</div><h2>Move the build versus move the wrong object</h2><p>Move the Wegert checkout and build directory together. Paths change. The source identity, normalized receipts, objects and final shared library should match. Now change the scene source, rebuild and put the old object back with a timestamp in 2038. Leave the current receipt in place. The check should reject the stale object despite the newer date.</p><p>These controls expose opposite mistakes. Treating absolute paths as content rejects a legitimate relocation. Treating timestamps as content admits the stale object.</p><p class="small"><a href="https://github.com/isomorphisms/ai-ci/blob/55841e46537eb99310d11316761b6f685f1eaa62/ick-android/tests/qualify-wegert-incremental.cmake#L305-L339">Wegert controls</a> · <a href="https://github.com/isomorphisms/ai-ci/blob/55841e46537eb99310d11316761b6f685f1eaa62/ick-android/tests/source-identity.cmake#L9-L40">Root identity</a></p></section><section id="language"><div class="tag">10 &nbsp; / &nbsp; Host executed · Thumb source inspected</div><h2>Does the character come from the program?</h2><p>Cross two bodies, <code>putChar 'x'</code> and <code>putChar 'y'</code>, with two module names, <code>PrintASCII</code> and <code>Letter</code>. Change the filename with the module. Keep the public export <code>main</code>. The four Chez runs emitted x, x, y, y when grouped by body.</p><p>The Thumb bootstrap intentionally recognizes a single export by name and supplies assembly containing byte <code>0x78</code>. The existing x-only check cannot distinguish this from general character support. For a y request, require y or an explicit unsupported-program refusal. A successful x is wrong. Test the renamed case independently.</p><p class="small"><a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/tests/characters/PrintASCII.idric#L1-L5">Fixture</a> · <a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/src/Backend/ARMThumb/Codegen.idr#L152-L162">Constant byte</a> · <a href="https://github.com/fuego-ironworks/idric-arm-thumb/blob/cd1b577928c91cfd2ab42eb4d3845408a4003a90/src/Backend/ARMThumb/Codegen.idr#L249-L260">Selection</a></p></section><section><div class="tag">11 &nbsp; / &nbsp; Host experiment · four fresh directories</div><h2>Three identical exit codes, two different failures</h2><p>Change a legal <code>putStrLn</code> argument to an explicit integer. Independently remove the compiled library path. Test both programs in clean directories.</p>
+<table><thead><tr><th>Libraries</th><th>Original</th><th>Wrong argument</th></tr></thead><tbody><tr><td>Present</td><td>Exit 0, executable runs</td><td>Exit 1, type mismatch</td></tr><tr><td>Missing</td><td>Exit 1, missing Prelude</td><td>Exit 1, missing Prelude</td></tr></tbody></table><p>Only the upper right case proves the intended type rejection. None of the three failures produced an executable. A harness accepting any nonzero exit can award credit to an unavailable compiler environment.</p><p class="small"><a href="https://github.com/isomorphisms/Idric/blob/5601ad395c852602f680c953903ddfb019b6ae7f/examples/autogenerated/venn-batch-exit/attempt.md#L1-L18">Earlier Venn failure</a> · <a href="https://github.com/isomorphisms/Idric/blob/5601ad395c852602f680c953903ddfb019b6ae7f/examples/autogenerated/venn-batch-exit/check.pi#L58-L68">Isolation</a></p></section><section><div class="tag">12 &nbsp; / &nbsp; Host fixtures and ai-ci style test executed</div><h2>One minus sign, three meanings</h2><p>In <code>.idric</code>, <code>12−7</code> yielded 5 and <code>20 − 3 × 4</code> yielded 8. In the compatibility <code>.idr</code> file, <code>subtract−interval</code> names a function that adds 12 and 7, producing 19. Both printed strings kept the literal minus sign.</p><p>A spelling migration should change only operator tokens. A separate ai-ci test renames an inherited <code>.idr</code> file to <code>.idric</code> without changing its contents. Newly introduced <code>Nat</code> and <code>Vect</code> must now trigger the style check, while a comment containing them passes.</p><p class="small"><a href="https://github.com/isomorphisms/Idric/blob/5601ad395c852602f680c953903ddfb019b6ae7f/_/tests/idris2/basic/edric012/Main.idric">Idriç</a> · <a href="https://github.com/isomorphisms/Idric/blob/5601ad395c852602f680c953903ddfb019b6ae7f/_/tests/idris2/basic/edric012/Compatibility.idr">Compatibility</a> · <a href="https://github.com/isomorphisms/ai-ci/blob/55841e46537eb99310d11316761b6f685f1eaa62/idric-style/tests/self_test.sh#L72-L105">ai-ci</a></p></section><footer>Host checks used Idriç 5601ad3 and Chez 10.4.1 on Linux x86-64. The Thumb sources are from cd1b577, ai-ci from 55841e4 and the ICK examples from 702ccba. The Thumb backend pins a different compiler revision. No ARM executable, emulator or device run is claimed here.</footer></main></html>

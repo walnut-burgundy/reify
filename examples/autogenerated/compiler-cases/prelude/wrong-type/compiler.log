@@ -1,0 +1,13 @@
+Error: While processing right hand side of main. When unifying:
+    Integer
+and:
+    String
+Mismatch between: Integer and String.
+
+Consumer:4:18--4:31
+ 1 | module Consumer
+ 2 |
+ 3 | main : IO ()
+ 4 | main = putStrLn (the Integer 7)
+                      ^^^^^^^^^^^^^
+

@@ -1,0 +1,3 @@
+target_flags=-ffixed-x18
+header_target=aarch64-linux-android
+gnu_target=aarch64-linux-gnu

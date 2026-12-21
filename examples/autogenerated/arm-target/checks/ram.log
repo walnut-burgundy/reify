@@ -1,0 +1,19 @@
+1/1: Building Retarget (Retarget.idric)
+Error: While processing right hand side of too_small. When unifying:
+    Change (render Thumb2 buffer 12) "arm64" (Just 11)
+and:
+    Change (render Thumb2 buffer 12) "arm64" (Just 11)
+When unifying:
+    True
+and:
+    False
+Mismatch between: True and False.
+
+Retarget:162:47--162:49
+ 158 |     Left reason ⇒ refuse reason
+ 159 |     Right change ⇒ putStr (output change)
+ 160 |
+ 161 | too_small : (buffer : Buffer) → Change (render Thumb2 buffer 12) "arm64" (Just 11)
+ 162 | too_small buffer = Changed Arm64 buffer 12 Oh Oh (Left Refl)
+                                                     ^^
+

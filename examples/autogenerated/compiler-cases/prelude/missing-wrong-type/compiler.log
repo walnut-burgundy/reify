@@ -1,0 +1,6 @@
+Error: Module Prelude not found
+
+(Interactive):1:1--1:1
+ 1 | module Consumer
+     
+

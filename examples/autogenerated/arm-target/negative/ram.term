@@ -1,2 +1,3 @@
-too_small : Plan Thumb2 "0000803f0000004000008040" 11
-too_small = Checked 4 Refl 4 Refl Oh Oh
+too_small : (buffer : Buffer) → Change (render Thumb2 buffer 12) "arm64" (Just 11)
+too_small buffer = Changed Arm64 buffer 12 Oh Oh (Left Refl)
+                           (render Arm64 buffer 11) Refl

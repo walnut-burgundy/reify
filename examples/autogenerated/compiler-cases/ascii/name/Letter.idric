@@ -1,0 +1,5 @@
+module Letter
+
+%export "arm-thumb:main"
+main : IO ()
+main = putChar 'x'

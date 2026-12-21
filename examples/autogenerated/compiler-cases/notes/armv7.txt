@@ -1,0 +1,3 @@
+target_flags=-marm -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp
+header_target=arm-linux-androideabi
+gnu_target=arm-linux-gnueabi

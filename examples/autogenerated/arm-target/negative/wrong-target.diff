@@ -1,0 +1,9 @@
+--- a/Retarget.idric
++++ b/Retarget.idric
+@@ -120,5 +120,5 @@
+            Either Text (Change source name override)
+ retarget source name override = do
+-  target ← destination name
++  target ← destination (if isJust override then "thumb2" else name)
+   buffer_line :: budget_line :: _ ← pure (lines source)
+     | _ ⇒ Left "Incomplete plan"

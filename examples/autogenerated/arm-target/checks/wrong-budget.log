@@ -1,0 +1,11 @@
+1/1: Building Retarget (Retarget.idric)
+Error: While processing right hand side of retarget. Can't solve constraint between: fromMaybe (Delay original) override and original.
+
+Retarget:133:49--133:53
+ 129 |   buffer ← read_buffer (drop (length (unpack "buffer_le\t")) (unpack buffer_line))
+ 130 |   matches ← check_source source buffer original
+ 131 |   final ← space_for_buffer (fromMaybe original override)
+ 132 |   pure (Changed target buffer original initial final matches
+ 133 |                 (render target buffer original) Refl)
+                                                       ^^^^
+

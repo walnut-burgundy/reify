@@ -1,0 +1,15 @@
+1/1: Building Retarget (Retarget.idric)
+Error: While processing right hand side of stale_pointer. When unifying:
+    4 = 4
+and:
+    pointer_bytes Arm64 = 4
+Mismatch between: 0 and 4.
+
+Retarget:162:17--162:21
+ 158 |     Left reason ⇒ refuse reason
+ 159 |     Right change ⇒ putStr (output change)
+ 160 |
+ 161 | stale_pointer : pointer_bytes Arm64 = 4
+ 162 | stale_pointer = Refl
+                       ^^^^
+

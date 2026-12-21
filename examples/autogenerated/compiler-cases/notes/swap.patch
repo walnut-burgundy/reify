@@ -1,0 +1,54 @@
+--- a/examples/Operations.idric
++++ b/examples/Operations.idric
+@@ -2,11 +2,11 @@
+ 
+ import RendererPrimitives
+ 
+-%export "arm-thumb:float32_sub_test"
++%export "arm-thumb:float32_div_test"
+ float32_sub_test : Float32 -> Float32 -> Float32
+ float32_sub_test left right = float32_subtract left right
+ 
+-%export "arm-thumb:float32_div_test"
++%export "arm-thumb:float32_sub_test"
+ float32_div_test : Float32 -> Float32 -> Float32
+ float32_div_test left right = float32_divide left right
+ 
+--- a/tests/arm/backend_selftest.S
++++ b/tests/arm/backend_selftest.S
+@@ -20,7 +20,7 @@
+         @ 7 - 2 = 5
+         ldr     r0, =0x40e00000
+         ldr     r1, =0x40000000
+-        bl      float32_sub_test
++        bl      float32_div_test
+         ldr     r1, =0x40a00000
+         cmp     r0, r1
+         bne     fail_sub
+@@ -28,7 +28,7 @@
+         @ 8 / 2 = 4
+         ldr     r0, =0x41000000
+         ldr     r1, =0x40000000
+-        bl      float32_div_test
++        bl      float32_sub_test
+         ldr     r1, =0x40800000
+         cmp     r0, r1
+         bne     fail_div
+@@ -119,7 +119,7 @@
+         @ 1.5 - 0.5 = 1.0 exactly in binary32.
+         ldr     r0, =0x3fc00000
+         ldr     r1, =0x3f000000
+-        bl      float32_sub_test
++        bl      float32_div_test
+         ldr     r1, =0x3f800000
+         cmp     r0, r1
+         bne     fail_fraction
+@@ -127,7 +127,7 @@
+         @ -3 / 2 = -1.5 exactly in binary32.
+         ldr     r0, =0xc0400000
+         ldr     r1, =0x40000000
+-        bl      float32_div_test
++        bl      float32_sub_test
+         ldr     r1, =0xbfc00000
+         cmp     r0, r1
+         bne     fail_negative_div

@@ -1,0 +1,11 @@
+1/1: Building Retarget (Retarget.idric)
+Error: While processing right hand side of retarget. Can't solve constraint between: render target buffer (fromMaybe (Delay original) override) and foldl (\acc, elem => acc <+> id elem) ((((neutral <+> id (fromString "buffer_le\t" ++ (digits (first buffer) ++ (digits (third buffer) ++ digits (second buffer))))) <+> id (const (fromString "\n") (fromString "buffer_le\t" ++ (digits (first buffer) ++ (digits (third buffer) ++ digits (second buffer)))))) <+> id (fromString "budget_bytes\t" ++ show (fromMaybe (Delay original) override))) <+> id (const (fromString "\n") (fromString "budget_bytes\t" ++ show (fromMaybe (Delay original) override)))) (interleave ([] ++ (profile target ++ [(fromString "pointer_bytes\t" ++ show (pointer_bytes target)), (fromString "load_offset\t" ++ show float32_bytes), (fromString "loaded_le\t" ++ digits (third buffer))])) (mapImpl (const (fromString "\n")) ([] ++ (profile target ++ [(fromString "pointer_bytes\t" ++ show (pointer_bytes target)), (fromString "load_offset\t" ++ show float32_bytes), (fromString "loaded_le\t" ++ digits (third buffer))])))).
+
+Retarget:133:117--133:121
+ 129 |   buffer ← read_buffer (drop (length (unpack "buffer_le\t")) (unpack buffer_line))
+ 130 |   matches ← check_source source buffer original
+ 131 |   final ← space_for_buffer (fromMaybe original override)
+ 132 |   pure (Changed target buffer original initial final matches
+ 133 |                 (render target (Three (first buffer) (third buffer) (second buffer)) (fromMaybe original override)) Refl)
+                                                                                                                           ^^^^
+

@@ -1,0 +1,57 @@
+module ExportMap
+
+import Data.Text
+
+-- Two external names. Internal function identities never move.
+data Symbol = SubName | DivName
+
+record Case where
+  constructor Sites
+  subtraction_export : Symbol
+  division_export : Symbol
+  ordinary_subtraction : Symbol
+  ordinary_division : Symbol
+  fractional_subtraction : Symbol
+  negative_division : Symbol
+
+agrees : Symbol → Symbol → Bool
+agrees SubName SubName = True
+agrees DivName DivName = True
+agrees _ _ = False
+
+-- The four call sites run in this order. Each chosen pair of operands
+-- distinguishes subtraction from division exactly in binary32.
+first_difference : Case → Text
+first_difference (Sites sub div usual_sub usual_div fraction negative) =
+  if agrees sub div then "duplicate"
+  else if not (agrees usual_sub sub) then "2"
+  else if not (agrees usual_div div) then "3"
+  else if not (agrees fraction sub) then "15"
+  else if not (agrees negative div) then "16"
+  else "0"
+
+edit : Symbol → Symbol → Text
+edit original selected = if agrees original selected then "0" else "1"
+
+edit_mask : Case → Text
+edit_mask (Sites sub div usual_sub usual_div fraction negative) =
+  edit SubName sub ++ edit DivName div ++
+  edit SubName usual_sub ++ edit DivName usual_div ++
+  edit SubName fraction ++ edit DivName negative
+
+choices : List Symbol
+choices = [SubName, DivName]
+
+cases : List Case
+cases = [ Sites sub div usual_sub usual_div fraction negative
+        | sub ← choices, div ← choices, usual_sub ← choices,
+          usual_div ← choices, fraction ← choices, negative ← choices ]
+
+row : Case → Text
+row example =
+  let mask = edit_mask example in
+    mask ++ "\t" ++ first_difference example ++ "\t" ++
+      (if mask ≟ "111111" then "complete" else "incomplete")
+
+main : IO ()
+main = putStr (unlines ("mask\tpredicted_first_difference\trequested_exchange" :: map row cases))

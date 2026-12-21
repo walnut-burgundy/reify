@@ -1,2 +1,12 @@
-valid : Plan Arm64 "0000803f0000004000008040" 12
-valid = Checked 8 Refl 4 Refl Oh Oh
+thumb_pointer : pointer_bytes Thumb2 = 4
+thumb_pointer = Refl
+
+arm_pointer : pointer_bytes Arm64 = 8
+arm_pointer = Refl
+
+three_words : Buffer
+three_words = Three (WordLE "0000803f" Oh) (WordLE "00000040" Oh) (WordLE "00008040" Oh)
+
+valid : Change (render Thumb2 Retarget.three_words 12) "arm64" (Just 24)
+valid = Changed Arm64 three_words 12 Oh Oh (Left Refl)
+                (render Arm64 three_words 24) Refl

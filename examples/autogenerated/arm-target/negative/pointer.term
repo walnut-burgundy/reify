@@ -1,2 +1,2 @@
-stale_pointer : Plan Arm64 "0000803f0000004000008040" 12
-stale_pointer = Checked 4 Refl 4 Refl Oh Oh
+stale_pointer : pointer_bytes Arm64 = 4
+stale_pointer = Refl

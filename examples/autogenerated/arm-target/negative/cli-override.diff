@@ -1,0 +1,9 @@
+--- a/Retarget.idric
++++ b/Retarget.idric
+@@ -155,5 +155,5 @@
+   Right source ← readFile path
+     | Left problem ⇒ refuse (show problem)
+-  case retarget source name budget of
++  case retarget source (if isJust budget then "thumb2" else name) budget of
+     Left reason ⇒ refuse reason
+     Right change ⇒ putStr (output change)

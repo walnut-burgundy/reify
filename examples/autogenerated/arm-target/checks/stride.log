@@ -1,0 +1,15 @@
+1/1: Building Retarget (Retarget.idric)
+Error: While processing right hand side of pointer_stride. When unifying:
+    pointer_bytes Arm64 = pointer_bytes Arm64
+and:
+    float32_bytes = pointer_bytes Arm64
+Mismatch between: 4 and 0.
+
+Retarget:162:18--162:22
+ 158 |     Left reason ⇒ refuse reason
+ 159 |     Right change ⇒ putStr (output change)
+ 160 |
+ 161 | pointer_stride : Retarget.float32_bytes = pointer_bytes Arm64
+ 162 | pointer_stride = Refl
+                        ^^^^
+

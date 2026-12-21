@@ -5,3 +5,8 @@ PASS new-data
 PASS thumb-short
 PASS arm64-short
 PASS wrong-mode
+PASS arm64-with-budget
+PASS restore-with-budget
+PASS wrong-loaded-word
+PASS non-hex-in-third
+PASS short-third

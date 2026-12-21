@@ -1,0 +1,7 @@
+1/1: Building Retarget (Retarget.idric)
+Error: While processing right hand side of retarget. Can't solve constraint between: if isJust override then "thumb2" else name and name.
+
+Retarget:132:3--133:75
+ 132 |   pure (Changed target buffer original initial final matches
+ 133 |                 (render target buffer (fromMaybe original override)) Refl)
+

@@ -3,16 +3,25 @@ module Retarget
 import Data.Maybe
 import Data.So
 import Data.Text
+import Decidable.Equality
 import System
 import System.File
 
-data Target = Thumb2 | Arm64
+-- The name is the caller's argument, even when a budget is supplied.
+data Target : Text → Type where
+  Thumb2 : Target "thumb2"
+  Arm64 : Target "arm64"
 
-pointer_size : Target → Number
-pointer_size Thumb2 = 4
-pointer_size Arm64 = 8
+destination : (name : Text) → Either Text (Target name)
+destination "thumb2" = Right Thumb2
+destination "arm64" = Right Arm64
+destination _ = Left "Expected thumb2 or arm64 and an optional byte budget"
 
-profile : Target → List Text
+pointer_bytes : Target name → Number
+pointer_bytes Thumb2 = 4
+pointer_bytes Arm64 = 8
+
+profile : Target name → List Text
 profile Thumb2 =
   [ "abi\tarmeabi-v7a"
   , "elf\tELF32 ARM"
@@ -22,71 +31,113 @@ profile Arm64 =
   , "elf\tELF64 AArch64"
   , "ick\taarch64-linux-gnu-gcc -ffixed-x18" ]
 
--- The second Float32 starts one element into the buffer, on either target.
 float32_bytes : Number
 float32_bytes = 4
 
-buffer_bytes : Number
-buffer_bytes = 3 × float32_bytes
+buffer_bytes : Integer
+buffer_bytes = cast (3 × float32_bytes)
 
-three_float32_words : Text → Bool
-three_float32_words payload =
-  length (unpack payload) ≟ 2 × buffer_bytes && all isHexDigit (unpack payload)
+-- Retain wire spelling, including hex case and every floating-point bit.
+record Float32Word where
+  constructor WordLE
+  digits : Text
+  valid : So (length (unpack digits) ≟ 2 × Retarget.float32_bytes &&
+              all Prelude.Types.isHexDigit (unpack digits))
 
-record Plan (target : Target) (payload : Text) (budget : Integer) where
-  constructor Checked
-  pointer_bytes : Number
-  correct_pointer : pointer_bytes = pointer_size target
-  offset : Number
-  correct_offset : offset = Retarget.float32_bytes
-  fits : So (budget >= cast Retarget.buffer_bytes)
-  three_words : So (Retarget.three_float32_words payload)
+record Buffer where
+  constructor Three
+  first : Float32Word
+  second : Float32Word
+  third : Float32Word
 
-plan : (target : Target) → (payload : Text) → (budget : Integer) →
-       Either Text (Plan target payload budget)
-plan target payload budget = do
-  Yes space ← pure (decSo (budget >= cast buffer_bytes))
-    | No _ ⇒ Left "Three Float32 values need 12 bytes"
-  Yes words_valid ← pure (decSo (Retarget.three_float32_words payload))
-    | No _ ⇒ Left "Expected three Float32 words in hex"
-  pure (Checked (pointer_size target) Refl float32_bytes Refl space words_valid)
+render : Target name → Buffer → Integer → Text
+render target (Three first second third) budget =
+  unlines (["buffer_le\t" ++ digits first ++ digits second ++ digits third,
+            "budget_bytes\t" ++ show budget] ++
+           profile target ++
+           ["pointer_bytes\t" ++ show (pointer_bytes target),
+            "load_offset\t" ++ show float32_bytes,
+            "loaded_le\t" ++ digits second])
 
-render : {target : Target} → {payload : Text} → {budget : Integer} →
-         Plan target payload budget → Text
-render {target} {payload} {budget} checked =
-  let selected = take (2 × float32_bytes) (drop (2 × offset checked) (unpack payload)) in
-    unlines (["buffer_le\t" ++ payload, "budget_bytes\t" ++ show budget] ++
+-- For every buffer, check the wire fields against the requested profile
+-- and the middle word. Offset 4 is independent of the target's pointer size.
+second_word_law : (target : Target name) → (left, middle, right : Float32Word) →
+                  (budget : Integer) →
+  render target (Three left middle right) budget =
+    unlines (["buffer_le\t" ++ digits left ++ digits middle ++ digits right,
+              "budget_bytes\t" ++ show budget] ++
              profile target ++
-             ["pointer_bytes\t" ++ show (pointer_bytes checked),
-              "load_offset\t" ++ show (offset checked),
-              "loaded_le\t" ++ pack selected])
+             ["pointer_bytes\t" ++ show (pointer_bytes target),
+              "load_offset\t" ++ show (the Number 4),
+              "loaded_le\t" ++ digits middle])
+second_word_law target left middle right budget = Refl
 
--- Validate the entire original record before publishing any substitutions.
-retarget : Text → Target → Maybe Integer → Either Text Text
-retarget source destination override = do
+-- A successful edit relates both complete records to the very same buffer.
+record Change (source : Text) (name : Text) (override : Maybe Integer) where
+  constructor Changed
+  target : Target name
+  buffer : Buffer
+  original : Integer
+  input_fits : So (original >= Retarget.buffer_bytes)
+  output_fits : So (fromMaybe original override >= Retarget.buffer_bytes)
+  input_matches : Either (source = render Thumb2 buffer original)
+                         (source = render Arm64 buffer original)
+  output : Text
+  output_matches : output = render target buffer (fromMaybe original override)
+
+read_word : List Char → Either Text Float32Word
+read_word characters =
+  let digits = pack characters in
+    case decSo (length (unpack digits) ≟ 2 × float32_bytes && all isHexDigit (unpack digits)) of
+      Yes valid ⇒ Right (WordLE digits valid)
+      No _ ⇒ Left "Expected three Float32 words in hex"
+
+read_buffer : List Char → Either Text Buffer
+read_buffer characters = do
+  let width = 2 × float32_bytes
+  first ← read_word (take width characters)
+  second ← read_word (take width (drop width characters))
+  third ← read_word (drop (2 × width) characters)
+  pure (Three first second third)
+
+check_source : (source : Text) → (buffer : Buffer) → (budget : Integer) →
+               Either Text (Either (source = render Thumb2 buffer budget)
+                                   (source = render Arm64 buffer budget))
+check_source source buffer budget =
+  case decEq source (render Thumb2 buffer budget) of
+    Yes thumb ⇒ Right (Left thumb)
+    No _ ⇒ case decEq source (render Arm64 buffer budget) of
+      Yes arm ⇒ Right (Right arm)
+      No _ ⇒ Left "Inconsistent source plan"
+
+space_for_buffer : (budget : Integer) → Either Text (So (budget >= Retarget.buffer_bytes))
+space_for_buffer budget =
+  case decSo (budget >= buffer_bytes) of
+    Yes space ⇒ Right space
+    No _ ⇒ Left "Three Float32 values need 12 bytes"
+
+retarget : (source : Text) → (name : Text) → (override : Maybe Integer) →
+           Either Text (Change source name override)
+retarget source name override = do
+  target ← destination name
   buffer_line :: budget_line :: _ ← pure (lines source)
     | _ ⇒ Left "Incomplete plan"
-  let payload = pack (drop (length (unpack "buffer_le\t")) (unpack buffer_line))
   let limit = pack (drop (length (unpack "budget_bytes\t")) (unpack budget_line))
   Just original ← pure (parseInteger limit)
     | Nothing ⇒ Left "Invalid budget"
-  thumb ← plan Thumb2 payload original
-  arm ← plan Arm64 payload original
-  if (source ≟ render thumb) || (source ≟ render arm)
-     then do
-       selected ← plan destination payload (fromMaybe original override)
-       pure (render selected)
-     else Left "Inconsistent source plan"
+  initial ← space_for_buffer original
+  buffer ← read_buffer (drop (length (unpack "buffer_le\t")) (unpack buffer_line))
+  matches ← check_source source buffer original
+  final ← space_for_buffer (fromMaybe original override)
+  pure (Changed target buffer original initial final matches
+                (render target buffer (fromMaybe original override)) Refl)
 
-request : List Text → Either Text (Target, Maybe Integer)
-request ["thumb2"] = Right (Thumb2, Nothing)
-request ["arm64"] = Right (Arm64, Nothing)
-request [name, amount] = do
-  (target, _) ← request [name]
-  Just budget ← pure (parseInteger amount)
-    | Nothing ⇒ Left "Invalid budget"
-  Right (target, Just budget)
-request _ = Left "Expected thumb2 or arm64 and an optional byte budget"
+read_budget : List Text → Either Text (Maybe Integer)
+read_budget [] = Right Nothing
+read_budget [amount] = case parseInteger amount of
+  Just budget ⇒ Right (Just budget)
+  Nothing ⇒ Left "Invalid budget"
+read_budget _ = Left "Expected thumb2 or arm64 and an optional byte budget"
 
 covering
 refuse : Text → IO ()
@@ -97,12 +148,12 @@ refuse reason = do
 covering
 main : IO ()
 main = do
-  _ :: path :: arguments ← getArgs
+  _ :: path :: name :: options ← getArgs
     | _ ⇒ refuse "Expected PLAN TARGET [BUDGET_BYTES]"
-  Right (destination, budget) ← pure (request arguments)
+  Right budget ← pure (read_budget options)
     | Left reason ⇒ refuse reason
   Right source ← readFile path
     | Left problem ⇒ refuse (show problem)
-  case retarget source destination budget of
+  case retarget source name budget of
     Left reason ⇒ refuse reason
-    Right output ⇒ putStr output
+    Right change ⇒ putStr (output change)

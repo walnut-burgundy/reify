@@ -17,7 +17,7 @@ Start the compiler as `B/runtime/bin/scheme --script B/compiler/app/idris2.so` f
 | X/grease-roles | `--no-color --cg chez --build-dir T/g --output-dir T/bin -o swap Swap.idric` |
 | X/multi-sed-replay | `--no-color --cg chez --build-dir T/r --output-dir T/bin -o replay Replay.idric` |
 
-For the first example, compile Retarget and Replay only. Run `T/bin/replay arm T/bin/retarget X/arm-target/inputs T/arm-captures`. The [seven ARM cases](../arm-target/results.txt) compare target changes, a budget change, a different buffer, two insufficient budgets and an ARM-state input in place of Thumb.
+For the first example, compile Retarget and Replay only. Run `T/bin/replay arm T/bin/retarget X/arm-target/inputs T/arm-captures`. The [twelve ARM cases](../arm-target/results.txt) compare target changes, a budget change, a different buffer, two insufficient budgets and an ARM-state input in place of Thumb. They also cover ARM64 with a valid explicit budget, a reverse change including the budget, stale loaded bytes and two malformed words. See the [type checks and controlled edits](../arm-target/attempt.md#check-the-types-directly).
 
 For the other two examples, run `T/bin/replay T/bin/dispatch T/bin/swap X T/captures`. It requires absolute paths and creates T/captures itself. Each named case leaves .stdout and .stderr files. Exit 0 requires [all 20 results](results.txt). The eleven dispatch cases include six refusals. The nine plan cases include four refusals. Each refusal requires exit 1, zero stdout bytes and the specified diagnostic. The two successful inverse checks for each example compare against the original.
 

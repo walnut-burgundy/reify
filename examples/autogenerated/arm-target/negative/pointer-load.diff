@@ -1,0 +1,9 @@
+--- a/Retarget.idric
++++ b/Retarget.idric
+@@ -58,5 +58,5 @@
+            ["pointer_bytes\t" ++ show (pointer_bytes target),
+             "load_offset\t" ++ show float32_bytes,
+-            "loaded_le\t" ++ digits second])
++            "loaded_le\t" ++ digits (if pointer_bytes target ≟ 8 then third else second)])
+
+ -- For every buffer, check the wire fields against the requested profile

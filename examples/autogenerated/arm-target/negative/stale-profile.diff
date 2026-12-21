@@ -1,0 +1,9 @@
+--- a/Retarget.idric
++++ b/Retarget.idric
+@@ -55,5 +55,5 @@
+   unlines (["buffer_le\t" ++ digits first ++ digits second ++ digits third,
+             "budget_bytes\t" ++ show budget] ++
+-           profile target ++
++           profile Thumb2 ++
+            ["pointer_bytes\t" ++ show (pointer_bytes target),
+             "load_offset\t" ++ show float32_bytes,
