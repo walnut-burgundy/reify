@@ -21,6 +21,14 @@ For the first example, compile Retarget and Replay only. Run `T/bin/replay arm T
 
 For the other two examples, run `T/bin/replay T/bin/dispatch T/bin/swap X T/captures`. It requires absolute paths and creates T/captures itself. Each named case leaves .stdout and .stderr files. Exit 0 requires [all 20 results](results.txt). The eleven dispatch cases include six refusals. The nine plan cases include four refusals. Each refusal requires exit 1, zero stdout bytes and the specified diagnostic. The two successful inverse checks for each example compare against the original.
 
+## Arithmetic translation and execution
+
+Run `T/bin/replay powers T/bin/multi-sed ICK X/multi-sed-symbols/powers T/powers`
+using the [native compiler and editor](../multi-sed-symbols/powers/README.md#commands).
+This mode compares complete source bytes before compiling the captured
+translation, then checks both output streams and all statuses. Each of
+the five native probes runs at three optimization levels.
+
 ## Public symbols and build roles
 
 Build [MultiSed](../multi-sed-symbols/attempt.md#how-to-run-the-editor)

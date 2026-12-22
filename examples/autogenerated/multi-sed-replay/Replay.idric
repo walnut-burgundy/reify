@@ -187,6 +187,56 @@ symbol_cases editor examples directory = do
   run "missing-field" (change "missing") (Refuses "Expected both device and ABI pairs")
   run "incomplete-plan" (change "unterminated") (Refuses "Expected LF-terminated build plan")
 
+-- Compile only after comparing the translation byte for byte. The header,
+-- ICK executable and fixtures are trusted inputs. The generated file has a
+-- .stdout suffix, so tell the compiler explicitly that both inputs are C.
+covering
+observe_binary32 : Text → Text → Text → Text → Text → Text → IO ()
+observe_binary32 compiler inputs directory level side path = do
+  let name = side ++ "-" ++ level
+  let binary = directory ++ "/" ++ name
+  let arguments = [compiler, "-std=c11", "-" ++ level, "-fno-fast-math", "-ffp-contract=off",
+                   "-fno-builtin-exp2f", "-Wall", "-Wextra", "-Werror", "-I" ++ inputs,
+                   "-x", "c", path, "-lm", "-o", binary]
+  let logs = binary ++ ".build"
+  status ← system (escapeCmd arguments ++ " > " ++ escapeArg logs ++ " 2>&1")
+  if status ≟ 0 then pure () else fail_check ("ICK failed, see " ++ logs)
+  check_bytes name [] logs
+  check_case binary directory name [] (Matches (inputs ++ "/" ++ side ++ ".tsv"))
+
+covering
+power_cases : Text → Text → Text → Text → IO ()
+power_cases editor compiler inputs directory = do
+  let run = check_case editor directory
+  let source = inputs ++ "/Addition.c"
+  let actual = directory ++ "/exponential.stdout"
+  let safe = inputs ++ "/Safe.c"
+  let fixture = \name ⇒ inputs ++ "/negative/" ++ name ++ ".c"
+  let reject = \name, why ⇒ run name ["powers", fixture name] (Refuses why)
+  run "exponential" ["powers", source] (Matches (inputs ++ "/Multiplication.c"))
+  run "logarithm" ["logs", actual] (Matches source)
+  run "exponential-again" ["powers", directory ++ "/logarithm.stdout"] (Matches actual)
+  run "safe" ["powers-exact", safe] (Matches (inputs ++ "/SafeExpected.c"))
+  run "safe-inverse" ["logs", directory ++ "/safe.stdout"] (Matches safe)
+  reject "wrong-answer" "Wrong exact answer for wrong"
+  reject "mixed" "Wrong binary operation"
+  reject "duplicate" "Duplicate test name"
+  reject "unclosed" "Expected closing parenthesis"
+  reject "unsupported" "Unsupported literal or operand"
+  reject "layout" "Unsupported program layout"
+  run "zero" ["logs", fixture "zero"] (Refuses "Unsupported literal or operand")
+  run "fraction" ["powers-exact", source] (Refuses "half_plus_half: fractional exponent 0.5f")
+  run "overflow" ["powers-exact", fixture "overflow"]
+      (Refuses "too_large: power outside binary32 range at exponent 128")
+  run "underflow" ["powers-exact", fixture "underflow"]
+      (Refuses "too_small: power outside binary32 range at exponent -150")
+  for_ ["O0", "O2", "O3"] $ \level ⇒ do
+    observe_binary32 compiler inputs directory level "addition" source
+    observe_binary32 compiler inputs directory level "multiplication" actual
+    observe_binary32 compiler inputs directory level "exact-source" safe
+    observe_binary32 compiler inputs directory level "exact-target" (directory ++ "/safe.stdout")
+    observe_binary32 compiler inputs directory level "quotients" (inputs ++ "/quotients.c")
+
 covering
 fresh : List Text → Text → IO ()
 fresh paths directory = do
@@ -201,6 +251,9 @@ main : IO ()
 main = do
   arguments ← getArgs
   case arguments of
+    [_, "powers", editor, compiler, inputs, directory] ⇒ do
+      fresh [editor, compiler, inputs] directory
+      power_cases editor compiler inputs directory
     [_, "symbols", editor, examples, directory] ⇒ do
       fresh [editor, examples] directory
       symbol_cases editor examples directory
@@ -211,4 +264,4 @@ main = do
       fresh [dispatch, swap, examples] directory
       dispatch_cases dispatch (examples ++ "/dispatch-amendment/inputs") directory
       build_cases swap (examples ++ "/grease-roles/inputs") directory
-    _ ⇒ fail_check "expected symbols EDITOR EXAMPLES NEW_DIRECTORY, arm RETARGET INPUTS NEW_DIRECTORY or DISPATCH SWAP EXAMPLES NEW_DIRECTORY"
+    _ ⇒ fail_check "expected powers EDITOR ICK INPUTS NEW_DIRECTORY, symbols EDITOR EXAMPLES NEW_DIRECTORY, arm RETARGET INPUTS NEW_DIRECTORY or DISPATCH SWAP EXAMPLES NEW_DIRECTORY"

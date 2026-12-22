@@ -1,0 +1,5 @@
+--- a/Powers.idric
++++ b/Powers.idric
+@@ -30 +30 @@
+-powers (Difference left right) = Quotient (powers left) (powers right)
++powers (Difference left right) = Product (powers left) (powers right)

@@ -1,0 +1,5 @@
+--- a/Powers.idric
++++ b/Powers.idric
+@@ -102 +102 @@
+-render_term (Quotient left right) = binary "÷" (render_term left) (render_term right)
++render_term (Quotient left right) = binary "×" (render_term left) (render_term right)

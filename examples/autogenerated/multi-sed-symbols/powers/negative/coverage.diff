@@ -1,0 +1,41 @@
+--- a/Powers.idric
++++ b/Powers.idric
+@@ -257,4 +257,5 @@
+-record Certificate {amount : Integer} (term : Expression Additive amount) where
+-  constructor Proven
+-  root : Fits amount
+-  every_node : ExactTree term
++root_bound : {term : Expression Additive amount} → ExactTree term → Fits amount
++root_bound (SafeLeaf bound) = bound
++root_bound (SafeSum _ _ bound) = bound
++root_bound (SafeDifference _ _ bound) = bound
++root_bound (SafeNegative _ bound) = bound
+@@ -262,4 +263,2 @@
+-check_subtrees : (term : Expression Additive amount) → Either Text (Certificate term)
+-check_subtrees (Amount halves) = do
+-  bound ← require_exact_power halves
+-  pure (Proven bound (SafeLeaf bound))
++check_subtrees : (term : Expression Additive amount) → Either Text (ExactTree term)
++check_subtrees (Amount halves) = SafeLeaf <$> require_exact_power halves
+@@ -269,2 +268,2 @@
+-  let Bounded a _ = root first
+-  let Bounded b _ = root second
++  let Bounded a _ = root_bound first
++  let Bounded b _ = root_bound second
+@@ -272 +271 @@
+-  pure (Proven bound (SafeSum (every_node first) (every_node second) bound))
++  pure (SafeSum first second bound)
+@@ -276,2 +275,2 @@
+-  let Bounded a _ = root first
+-  let Bounded b _ = root second
++  let Bounded a _ = root_bound first
++  let Bounded b _ = root_bound second
+@@ -279 +278 @@
+-  pure (Proven bound (SafeDifference (every_node first) (every_node second) bound))
++  pure (SafeDifference first second bound)
+@@ -282 +281 @@
+-  let Bounded halves _ = root child
++  let Bounded halves _ = root_bound child
+@@ -284 +283 @@
+-  pure (Proven bound (SafeNegative (every_node child) bound))
++  pure (SafeNegative child bound)

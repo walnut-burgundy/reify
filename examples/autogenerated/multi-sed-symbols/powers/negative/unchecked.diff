@@ -1,0 +1,4 @@
+--- a/Powers.idric
++++ b/Powers.idric
+@@ -296 +295,0 @@
+-  _ ← traverse check_trial (trials change)

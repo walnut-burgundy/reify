@@ -9,6 +9,7 @@ import System
 import System.File
 import Simultaneous
 import BuildRoles
+import Powers
 
 -- The request is a permutation. The two grammars select where it acts.
 record Sources where
@@ -248,11 +249,22 @@ edit_roles action profile_file plan_file = do
     _ ⇒ refuse "Expected devices or device-plan"
 
 covering
+edit_arithmetic : (Text → Either Text Text) → Text → IO ()
+edit_arithmetic translation path = do
+  source ← read_source path
+  Right output ← pure (translation source)
+    | Left reason ⇒ refuse reason
+  putStr output
+
+covering
 main : IO ()
 main = do
   arguments ← getArgs
   case arguments of
+    [_, "powers", path] ⇒ edit_arithmetic exponentiate path
+    [_, "powers-exact", path] ⇒ edit_arithmetic exact_powers path
+    [_, "logs", path] ⇒ edit_arithmetic take_logarithms path
     [_, action, profiles, build_plan] ⇒ edit_roles action profiles build_plan
     _ :: action :: request :: definitions :: references :: options ⇒
       edit_symbols action request definitions references options
-    _ ⇒ refuse "Expected ACTION RULES DECLARATIONS ASSEMBLY or devices PROFILES BUILD_PLAN"
+    _ ⇒ refuse "Expected ACTION RULES DECLARATIONS ASSEMBLY or devices PROFILES BUILD_PLAN or (powers | powers-exact | logs) TEST.c"

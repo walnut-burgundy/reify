@@ -1,0 +1,297 @@
+module Powers
+
+import Data.List
+import Data.So
+import Data.List1
+import Data.Text
+import Decidable.Equality
+
+-- An index of 3 means 1.5 on the left and 2^1.5 on the right. The index
+-- describes exact arithmetic even when the machine would overflow.
+data World = Additive | Multiplicative
+
+data Expression : World → Integer → Type where
+  Amount : (halves : Integer) → Expression Additive halves
+  Sum : Expression Additive left → Expression Additive right →
+        Expression Additive (left + right)
+  Difference : Expression Additive left → Expression Additive right →
+               Expression Additive (left − right)
+  Negative : Expression Additive amount → Expression Additive (negate amount)
+  Power : (halves : Integer) → Expression Multiplicative halves
+  Product : Expression Multiplicative left → Expression Multiplicative right →
+            Expression Multiplicative (left + right)
+  Quotient : Expression Multiplicative left → Expression Multiplicative right →
+             Expression Multiplicative (left − right)
+  Inverse : Expression Multiplicative amount → Expression Multiplicative (negate amount)
+
+powers : Expression Additive amount → Expression Multiplicative amount
+powers (Amount halves) = Power halves
+powers (Sum left right) = Product (powers left) (powers right)
+powers (Difference left right) = Quotient (powers left) (powers right)
+powers (Negative operand) = Inverse (powers operand)
+
+logarithms : Expression Multiplicative amount → Expression Additive amount
+logarithms (Power halves) = Amount halves
+logarithms (Product left right) = Sum (logarithms left) (logarithms right)
+logarithms (Quotient left right) = Difference (logarithms left) (logarithms right)
+logarithms (Inverse operand) = Negative (logarithms operand)
+
+-- A stronger claim than preserving the answer. Reversal must recover
+-- the precise grouping and the position of every original operand.
+recover_source : (term : Expression Additive amount) → logarithms (powers term) = term
+recover_source (Amount _) = Refl
+recover_source (Sum left right) =
+  rewrite recover_source left in rewrite recover_source right in Refl
+recover_source (Difference left right) =
+  rewrite recover_source left in rewrite recover_source right in Refl
+recover_source (Negative operand) = rewrite recover_source operand in Refl
+
+recover_target : (term : Expression Multiplicative amount) → powers (logarithms term) = term
+recover_target (Power _) = Refl
+recover_target (Product left right) =
+  rewrite recover_target left in rewrite recover_target right in Refl
+recover_target (Quotient left right) =
+  rewrite recover_target left in rewrite recover_target right in Refl
+recover_target (Inverse operand) = rewrite recover_target operand in Refl
+
+record Trial (world : World) where
+  constructor Checked
+  label : Text
+  expected : Integer
+  calculation : Expression world expected
+
+translate : Trial Additive → Trial Multiplicative
+translate (Checked name answer term) = Checked name answer (powers term)
+
+restore : Trial Multiplicative → Trial Additive
+restore (Checked name answer term) = Checked name answer (logarithms term)
+
+-- The C grammar below has one spelling per literal. Render small powers
+-- as decimals, very small or large exact powers in C hex notation, and
+-- non-integral or out-of-range powers as run-time exp2f calls.
+decimal : Integer → Text
+decimal halves =
+  let magnitude = abs halves
+      sign = if halves < 0 then "-" else ""
+      fraction = if mod magnitude 2 ≟ 0 then ".0f" else ".5f" in
+    sign ++ show (div magnitude 2) ++ fraction
+
+positive_power : Number → Integer
+positive_power Z = 1
+positive_power (S exponent) = 2 × positive_power exponent
+
+literal : World → Integer → Text
+literal Additive halves = "value(" ++ decimal halves ++ ")"
+literal Multiplicative halves =
+  let exponent = div halves 2 in
+    if mod halves 2 ≟ 0 && exponent >= -149 && exponent <= 127
+      then if exponent >= 0 && exponent <= 16
+        then "value(" ++ show (positive_power (cast exponent)) ++ ".0f)"
+        else "value(0x1p" ++ show exponent ++ "f)"
+      else "power_of_two(" ++ decimal halves ++ ")"
+
+binary : Text → Text → Text → Text
+binary operation left right = "( " ++ left ++ " " ++ operation ++ " " ++ right ++ " )"
+
+render_term : Expression world amount → Text
+render_term (Amount halves) = literal Additive halves
+render_term (Power halves) = literal Multiplicative halves
+render_term (Sum left right) = binary "+" (render_term left) (render_term right)
+render_term (Difference left right) = binary "-" (render_term left) (render_term right)
+render_term (Product left right) = binary "×" (render_term left) (render_term right)
+render_term (Quotient left right) = binary "÷" (render_term left) (render_term right)
+render_term (Negative operand) = "negate_value( " ++ render_term operand ++ " )"
+render_term (Inverse operand) = "reciprocal( " ++ render_term operand ++ " )"
+
+render_trial : (world : World) → Trial world → Text
+render_trial world (Checked name answer term) =
+  "    observe(\"" ++ name ++ "\", " ++ render_term term ++ ", " ++ literal world answer ++ ");"
+
+header : List Text
+header = ["#include \"Probe.h\"", "", "int main(void)", "{"]
+
+footer : List Text
+footer = ["    return 0;", "}"]
+
+program : (world : World) → List (Trial world) → Text
+program world trials = unlines (header ++ map (render_trial world) trials ++ footer)
+
+-- The grammar admits half steps from -160 to 160, covering both binary32
+-- boundaries. Generating the vocabulary avoids a host floating point parse.
+Vocabulary : Type
+Vocabulary = List (Text, Integer)
+
+vocabulary : World → Vocabulary
+vocabulary world = [(literal world halves, halves) | halves ← [the Integer (-320)..320]]
+
+record Parsed (world : World) where
+  constructor Found
+  calculated : Integer
+  expression : Expression world calculated
+
+leaf : (world : World) → Integer → Parsed world
+leaf Additive halves = Found halves (Amount halves)
+leaf Multiplicative halves = Found halves (Power halves)
+
+unary : (world : World) → Text → Parsed world → Either Text (Parsed world)
+unary Additive "negate_value(" (Found n operand) = Right (Found (negate n) (Negative operand))
+unary Multiplicative "reciprocal(" (Found n operand) = Right (Found (negate n) (Inverse operand))
+unary _ _ _ = Left "Wrong unary operation"
+
+combine : (world : World) → Text → Parsed world → Parsed world → Either Text (Parsed world)
+combine Additive "+" (Found a left) (Found b right) = Right (Found (a + b) (Sum left right))
+combine Additive "-" (Found a left) (Found b right) = Right (Found (a − b) (Difference left right))
+combine Multiplicative "×" (Found a left) (Found b right) = Right (Found (a + b) (Product left right))
+combine Multiplicative "÷" (Found a left) (Found b right) = Right (Found (a − b) (Quotient left right))
+combine _ _ _ _ = Left "Wrong binary operation"
+
+-- Each descent consumes at least one token. Keep the remaining tokens
+-- separate so that subtracting a difference preserves its parentheses.
+read_term : (world : World) → Vocabulary → Number → List Text →
+            Either Text (Parsed world, List Text)
+read_term world names Z _ = Left "Missing operand"
+read_term world names (S depth) [] = Left "Missing operand"
+read_term world names (S depth) ("(" :: rest) = do
+  (left, operation :: following) ← read_term world names depth rest
+    | _ ⇒ Left "Missing binary operation"
+  (right, ")" :: later) ← read_term world names depth following
+    | _ ⇒ Left "Expected closing parenthesis"
+  result ← combine world operation left right
+  pure (result, later)
+read_term world names (S depth) (token :: rest) =
+  if token ≟ "negate_value(" || token ≟ "reciprocal(" then do
+    (operand, ")" :: later) ← read_term world names depth rest
+      | _ ⇒ Left "Expected closing parenthesis"
+    result ← unary world token operand
+    pure (result, later)
+  else case lookup token names of
+    Nothing ⇒ Left "Unsupported literal or operand"
+    Just halves ⇒ Right (leaf world halves, rest)
+
+check_answer : (world : World) → Text → Integer → Parsed world → Either Text (Trial world)
+check_answer world name answer (Found computed term) =
+  case decEq computed answer of
+    Yes Refl ⇒ Right (Checked name answer term)
+    No _ ⇒ Left ("Wrong exact answer for " ++ name)
+
+read_trial : (world : World) → Vocabulary → Text → Either Text (Trial world)
+read_trial world names line = do
+  [heading, calculation, answer] ← pure (forget (split (≟ ',') line))
+    | _ ⇒ Left "Expected one observation"
+  [_, name, _] ← pure (forget (split (≟ '"') heading))
+    | _ ⇒ Left "Expected a quoted test name"
+  if name ≟ "" || not (all (\letter ⇒ isAlphaNum letter || letter ≟ '_') (unpack name))
+    then Left "Invalid test name" else pure ()
+  let tokens = words calculation
+  (term, []) ← read_term world names (length tokens) tokens
+    | _ ⇒ Left "Extra expression tokens"
+  -- Drop the final ); for lookup. The complete row is checked again on rendering.
+  let token = pack (reverse (drop 2 (reverse (unpack (trim answer)))))
+  Just expected ← pure (lookup token names)
+    | Nothing ⇒ Left "Unsupported expected value"
+  check_answer world name expected term
+
+read_trials : (world : World) → Text → Either Text (List (Trial world))
+read_trials world source = do
+  let body = drop (length header) (lines source)
+  let rows = reverse (drop (length footer) (reverse body))
+  if null rows then Left "Expected at least one test" else pure ()
+  trials ← traverse (read_trial world (vocabulary world)) rows
+  let labels = map label trials
+  if nub labels ≟ labels then pure trials else Left "Duplicate test name"
+
+-- Reconstruct every source byte before emitting the complete translation.
+record Change (source : Text) (world : World) (destination : World)
+              (transfer : Trial world → Trial destination) where
+  constructor Converted
+  trials : List (Trial world)
+  from_source : source = program world trials
+  result : Text
+  all_translated : result = program destination (map transfer trials)
+
+convert : (source : Text) → (world, destination : World) →
+          (transfer : Trial world → Trial destination) →
+          Either Text (Change source world destination transfer)
+convert source world destination transfer = do
+  trials ← read_trials world source
+  case decEq source (program world trials) of
+    No _ ⇒ Left "Unsupported program layout"
+    Yes original ⇒ Right (Converted trials original (program destination (map transfer trials)) Refl)
+
+export
+exponentiate : Text → Either Text Text
+exponentiate source = do
+  change ← convert source Additive Multiplicative translate
+  pure (result change)
+
+export
+take_logarithms : Text → Either Text Text
+take_logarithms source = do
+  change ← convert source Multiplicative Additive restore
+  pure (result change)
+
+-- A sufficient domain for exact binary32 execution with gradual underflow.
+-- Every subtree is checked, since a later quotient can hide an overflow.
+data Fits : Integer → Type where
+  Bounded : (halves : Integer) →
+            So (mod halves 2 ≟ 0 && halves >= -298 && halves <= 254) → Fits halves
+
+require_exact_power : (halves : Integer) → Either Text (Fits halves)
+require_exact_power halves =
+  case decSo (mod halves 2 ≟ 0 && halves >= -298 && halves <= 254) of
+    Yes safe ⇒ Right (Bounded halves safe)
+    No _ ⇒ if not (mod halves 2 ≟ 0) then Left ("fractional exponent " ++ decimal halves)
+             else Left ("power outside binary32 range at exponent " ++ show (div halves 2))
+
+-- Keep the witnesses for the actual children. A witness for the final
+-- exponent alone cannot discharge the two premises of an internal node.
+data ExactTree : Expression Additive amount → Type where
+  SafeLeaf : Fits halves → ExactTree (Amount halves)
+  SafeSum : {left : Expression Additive a} → {right : Expression Additive b} →
+            ExactTree left → ExactTree right → Fits (a + b) → ExactTree (Sum left right)
+  SafeDifference : {left : Expression Additive a} → {right : Expression Additive b} →
+                   ExactTree left → ExactTree right → Fits (a − b) → ExactTree (Difference left right)
+  SafeNegative : {term : Expression Additive a} →
+                 ExactTree term → Fits (negate a) → ExactTree (Negative term)
+
+record Certificate {amount : Integer} (term : Expression Additive amount) where
+  constructor Proven
+  root : Fits amount
+  every_node : ExactTree term
+
+check_subtrees : (term : Expression Additive amount) → Either Text (Certificate term)
+check_subtrees (Amount halves) = do
+  bound ← require_exact_power halves
+  pure (Proven bound (SafeLeaf bound))
+check_subtrees (Sum left right) = do
+  first ← check_subtrees left
+  second ← check_subtrees right
+  let Bounded a _ = root first
+  let Bounded b _ = root second
+  bound ← require_exact_power (a + b)
+  pure (Proven bound (SafeSum (every_node first) (every_node second) bound))
+check_subtrees (Difference left right) = do
+  first ← check_subtrees left
+  second ← check_subtrees right
+  let Bounded a _ = root first
+  let Bounded b _ = root second
+  bound ← require_exact_power (a − b)
+  pure (Proven bound (SafeDifference (every_node first) (every_node second) bound))
+check_subtrees (Negative operand) = do
+  child ← check_subtrees operand
+  let Bounded halves _ = root child
+  bound ← require_exact_power (negate halves)
+  pure (Proven bound (SafeNegative (every_node child) bound))
+
+check_trial : Trial Additive → Either Text ()
+check_trial (Checked name _ term) =
+  case check_subtrees term of
+    Left reason ⇒ Left (name ++ ": " ++ reason)
+    Right _ ⇒ Right ()
+
+export
+exact_powers : Text → Either Text Text
+exact_powers source = do
+  change ← convert source Additive Multiplicative translate
+  _ ← traverse check_trial (trials change)
+  pure (result change)
