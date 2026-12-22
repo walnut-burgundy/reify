@@ -1,0 +1,230 @@
+module Mechanics
+
+import Data.Nat
+import Data.Text
+import Decidable.Equality
+import System
+import System.File
+
+data Hand = RH | LH
+data Splice = Straight | HalfTwist
+data Face = Front | Back
+data Roller = Below | Above
+
+record Positive where
+  constructor Count
+  amount : Number
+  {auto positive : IsSucc amount}
+
+-- Leads in µm per turn, lane in mm, mass in mg, area in cm².
+data State =
+    Coupling Hand Positive Hand Positive Integer
+  | Ribbon Splice Integer Face
+  | Contact Roller
+  | Patch Number Positive
+  | Drive Positive Positive Positive
+
+other_hand : Hand → Hand
+other_hand RH = LH
+other_hand LH = RH
+
+other_face : Face → Face
+other_face Front = Back
+other_face Back = Front
+
+-- The request fixes the permissible change. Repeated variables constrain
+-- what must stay with the workpiece when a substitution is made.
+data Rule : Text → State → State → Type where
+  MirrorRight : Rule "mirror-right"
+    (Coupling left left_lead right right_lead turns)
+    (Coupling left left_lead (other_hand right) right_lead turns)
+  ReverseTurn : Rule "reverse-turn"
+    (Coupling left left_lead right right_lead turns)
+    (Coupling left left_lead right right_lead (negate turns))
+  SameSide : Rule "lap" (Ribbon Straight lane face) (Ribbon Straight lane face)
+  TurnOver : Rule "lap" (Ribbon HalfTwist lane face)
+                        (Ribbon HalfTwist (negate lane) (other_face face))
+  Over : Rule "other-contact" (Contact Below) (Contact Above)
+  Under : Rule "other-contact" (Contact Above) (Contact Below)
+  Conserve : (area : Positive) → Rule ("area=" ++ show area.amount)
+    (Patch mass original) (Patch mass area)
+  Exchange : Rule "swap" (Drive driver driven chain) (Drive driven driver chain)
+
+-- Euclid below has a decreasing remainder, checked here for coverage.
+covering
+render : State → Text
+
+record Change (request : Text) (source : Text) where
+  constructor Changed
+  before : State
+  after : State
+  allowed : Rule request before after
+  original_matches : source = render before
+  output : Text
+  revised_matches : output = render after
+
+-- One rightward axis. A positive turn advances a restrained RH end right
+-- relative to the sleeve. The distinction between pin and sleeve matters.
+travel : Hand → Positive → Integer → Integer
+travel RH lead turns = cast lead.amount × turns
+travel LH lead turns = negate (cast lead.amount × turns)
+
+gap_change : (left_travel, right_travel : Integer) → Integer
+gap_change left_travel right_travel = right_travel + negate left_travel
+
+hand_name : Hand → Text
+hand_name RH = "RH"
+hand_name LH = "LH"
+
+face_name : Face → Text
+face_name Front = "front"
+face_name Back = "back"
+
+seam_name : Splice → Text
+seam_name Straight = "straight"
+seam_name HalfTwist = "half-twist"
+
+-- Keep the divisor positive throughout. Each recursive call replaces
+-- the second argument by a nonzero remainder strictly smaller than it.
+covering
+common_factor : Number → Positive → Positive
+common_factor first second =
+  case modNatNZ first second.amount second.positive of
+    Z ⇒ second
+    S rest ⇒ common_factor second.amount (Count (S rest))
+
+-- A marked tooth advances its choice of link by teeth modulo links.
+covering
+partners : Number → Positive → Number
+partners teeth links =
+  let factor = common_factor teeth links in
+    divNatNZ links.amount factor.amount factor.positive
+
+covering
+period : Positive → Positive → Positive → Number
+period driver driven chain =
+  let both = driver.amount × partners driver.amount driven in
+    both × partners both chain
+
+-- Preserve the two counts even for an unreduced ratio.
+row : List Text → Text
+row fields = joinBy "\t" fields ++ "\n"
+
+render (Coupling left left_lead right right_lead turns) =
+  let left_travel = travel left left_lead turns
+      right_travel = travel right right_lead turns in
+  row ["screw", hand_name left, show left_lead.amount,
+       hand_name right, show right_lead.amount, show turns,
+       hand_name left, hand_name right,
+       show left_travel, show right_travel, show (gap_change left_travel right_travel)]
+render (Ribbon seam lane face) =
+  row ["ribbon", seam_name seam, show lane, face_name face]
+render (Contact Below) = row ["roll", "below", "plain", "clockwise"]
+render (Contact Above) = row ["roll", "above", "marked", "counterclockwise"]
+render (Patch mass area) =
+  row ["patch", show mass, show area.amount, show mass ++ "/" ++ show area.amount]
+render (Drive driver driven chain) =
+  row ["drive", show driver.amount, show driven.amount, show chain.amount,
+       show driver.amount ++ "/" ++ show driven.amount,
+       show (partners driver.amount chain), show (partners driven.amount chain),
+       show (period driver driven chain)]
+
+-- Reconstruct from independent fields only. The equality check below
+-- also validates the sockets, travels, units by schema and derived fields.
+positive_count : Text → Maybe Positive
+positive_count digits = case the (Maybe Number) (parsePositive digits) of
+  Just (S amount) ⇒ Just (Count (S amount))
+  _ ⇒ Nothing
+
+read_hand : Text → Maybe Hand
+read_hand "RH" = Just RH
+read_hand "LH" = Just LH
+read_hand _ = Nothing
+
+read_seam : Text → Maybe Splice
+read_seam "straight" = Just Straight
+read_seam "half-twist" = Just HalfTwist
+read_seam _ = Nothing
+
+read_face : Text → Maybe Face
+read_face "front" = Just Front
+read_face "back" = Just Back
+read_face _ = Nothing
+
+recover : List Text → Maybe State
+recover ("screw" :: left :: first :: right :: second :: turns :: _) =
+  Coupling <$> read_hand left <*> positive_count first <*> read_hand right
+           <*> positive_count second <*> parseInteger turns
+recover ["ribbon", splice, lane, face] =
+  Ribbon <$> read_seam splice <*> parseInteger lane <*> read_face face
+recover ("roll" :: "below" :: _) = Just (Contact Below)
+recover ("roll" :: "above" :: _) = Just (Contact Above)
+recover ("patch" :: mass :: area :: _) =
+  Patch <$> parsePositive mass <*> positive_count area
+recover ("drive" :: driver :: driven :: chain :: _) =
+  Drive <$> positive_count driver <*> positive_count driven <*> positive_count chain
+recover _ = Nothing
+
+step : (request : Text) → (before : State) →
+       Maybe (after : State ** Rule request before after)
+step "mirror-right" (Coupling left first right second turns) =
+  Just (_ ** MirrorRight)
+step "reverse-turn" (Coupling left first right second turns) =
+  Just (_ ** ReverseTurn)
+step "lap" (Ribbon Straight lane face) = Just (_ ** SameSide)
+step "lap" (Ribbon HalfTwist lane face) = Just (_ ** TurnOver)
+step "other-contact" (Contact Below) = Just (_ ** Over)
+step "other-contact" (Contact Above) = Just (_ ** Under)
+step "swap" (Drive driver driven chain) = Just (_ ** Exchange)
+step request (Patch mass original) = do
+  area ← positive_count (pack (drop 5 (unpack request)))
+  case decEq request ("area=" ++ show area.amount) of
+    Yes Refl ⇒ Just (_ ** Conserve area)
+    No _ ⇒ Nothing
+step _ _ = Nothing
+
+covering
+change : (request, source : Text) → Either Text (Change request source)
+change request source = do
+  Just before ← pure (recover (words source))
+    | Nothing ⇒ Left "Unknown row or invalid quantity"
+  Yes original ← pure (decEq source (render before))
+    | No _ ⇒ Left "Incomplete, inconsistent or noncanonical row"
+  Just (after ** allowed) ← pure (step request before)
+    | Nothing ⇒ Left "No such operation for this row"
+  pure (Changed before after allowed original (render after) Refl)
+
+two_face_changes : (face : Face) → other_face (other_face face) = face
+two_face_changes Front = Refl
+two_face_changes Back = Refl
+
+-- At the centre the lane coordinate cannot detect the half twist.
+centre_flips : Rule "lap" (Ribbon HalfTwist 0 Front) (Ribbon HalfTwist 0 Back)
+centre_flips = TurnOver
+
+centre_cannot_stay : Rule "lap" (Ribbon HalfTwist 0 Front) (Ribbon HalfTwist 0 Front) → Void
+centre_cannot_stay TurnOver impossible
+
+-- One closing turn, equal 1000 µm leads. Check the same operations as render.
+same_hand : gap_change (travel RH (Count 1000) 1) (travel RH (Count 1000) 1) = 0
+same_hand = Refl
+
+opposed : gap_change (travel RH (Count 1000) 1) (travel LH (Count 1000) 1) = negate 2000
+opposed = Refl
+
+covering
+refuse : Text → IO ()
+refuse reason = do
+  _ ← fPutStrLn stderr reason
+  exitFailure
+
+covering
+main : IO ()
+main = do
+  [_, request, path] ← getArgs
+    | _ ⇒ refuse "Expected OPERATION ROW_FILE"
+  Right source ← readFile path
+    | Left problem ⇒ refuse (show problem)
+  case change request source of
+    Left reason ⇒ refuse reason
+    Right result ⇒ putStr result.output
