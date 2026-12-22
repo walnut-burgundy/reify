@@ -1,0 +1,206 @@
+module Verify
+
+import Data.Buffer
+import Data.List
+import Data.Text
+import System
+import System.Directory
+import System.Escape
+import System.File
+
+-- Each bit selects an entire line from control (0) or swap (1).
+selections : Number → List (List Bool)
+selections Z = [[]]
+selections (S count) =
+  [changed :: rest | changed ← [False, True], rest ← selections count]
+
+assemble : List Bool → List (Text, Text) → List Text
+assemble _ [] = []
+assemble [] rows = map fst rows
+assemble (changed :: rest) ((before, after) :: rows) =
+  if before ≟ after then before :: assemble (changed :: rest) rows
+  else (if changed then after else before) :: assemble rest rows
+
+label : List Bool → Text
+label choices = pack (map (\changed ⇒ if changed then '1' else '0') choices)
+
+-- The supplied program must terminate. Fail on any missing input or capture.
+covering
+fail_check : Text → IO value
+fail_check message = do
+  _ ← fPutStrLn stderr ("FAIL " ++ message)
+  exitFailure
+
+covering
+read_source : Text → IO Text
+read_source path = do
+  Right source ← readFile path
+    | Left problem ⇒ fail_check (path ++ " " ++ show problem)
+  if unlines (lines source) ≟ source then pure source
+     else fail_check (path ++ " expected LF-terminated lines")
+
+covering
+variants : Text → Text → List Number → IO (List (Text, Text))
+variants fixtures file positions = do
+  original ← read_source (fixtures ++ "/control/" ++ file)
+  swapped ← read_source (fixtures ++ "/swap/" ++ file)
+  let rows = zip (lines original) (lines swapped)
+  let changes = [position | (position, (before, after)) ← zip [1..length rows] rows,
+                            not (before ≟ after)]
+  if changes ≟ positions && length (lines original) ≟ length (lines swapped)
+     then pure ()
+     else fail_check (file ++ " unexpected fixture differences")
+  let cases = [(label bits, unlines (assemble bits rows)) | bits ← selections (length positions)]
+  if nub (map snd cases) ≟ map snd cases then pure cases
+     else fail_check (file ++ " duplicate candidate")
+
+covering
+capture_matches : Text → Text → IO ()
+capture_matches path expected = do
+  Right buffer ← createBufferFromFile path
+    | Left problem ⇒ fail_check (path ++ " " ++ show problem)
+  actual ← bufferData' buffer
+  let bytes : List Bits8 = map (\letter ⇒ cast (ord letter)) (unpack expected)
+  if actual ≟ bytes then pure () else fail_check (path ++ " expected " ++ show expected)
+
+record Trial where
+  constructor Check
+  command : Text
+  directory : Text
+
+covering
+check_pair : Trial → Text → Text → Text → Text → IO ()
+check_pair trial name exports calls diagnostic = do
+  let capture = directory trial ++ "/" ++ name
+  let output = capture ++ ".stdout"
+  let errors = capture ++ ".stderr"
+  let invocation = command trial ++ " " ++ escapeCmd [exports, calls]
+  status ← system (invocation ++ " > " ++ escapeArg output ++ " 2> " ++ escapeArg errors)
+  let accepted = diagnostic ≟ ""
+  if status ≟ (if accepted then 0 else 1) then pure ()
+     else fail_check (name ++ " unexpected exit " ++ show status)
+  capture_matches output (if accepted then "OK\n" else "")
+  capture_matches errors diagnostic
+  putStrLn ("PASS " ++ name)
+
+covering
+save : Text → Text → IO ()
+save path source = do
+  Right () ← writeFile path source
+    | Left problem ⇒ fail_check (path ++ " " ++ show problem)
+  pure ()
+
+-- Run Git only in a new scratch tree. The expected pair comes from the
+-- independent fixtures, never from the editor's check mode.
+covering
+run : List Text → Text → Int → IO ()
+run arguments capture expected = do
+  status ← system (escapeCmd arguments ++ " > " ++ escapeArg (capture ++ ".out") ++
+                    " 2> " ++ escapeArg (capture ++ ".err"))
+  if status ≟ expected then pure () else fail_check (capture ++ " exit " ++ show status)
+  if expected ≟ 0 then capture_matches (capture ++ ".err") "" else pure ()
+
+covering
+fresh : Text → IO ()
+fresh path = do
+  Right () ← createDir path
+    | Left problem ⇒ fail_check ("cannot create directory " ++ show problem)
+  pure ()
+
+covering
+same_file : Text → Text → IO ()
+same_file observed reference = do
+  Right actual ← createBufferFromFile observed
+    | Left problem ⇒ fail_check (show problem)
+  Right expected ← createBufferFromFile reference
+    | Left problem ⇒ fail_check (show problem)
+  left ← bufferData' actual
+  right ← bufferData' expected
+  if left ≟ right then pure () else fail_check ("changed bytes in " ++ observed)
+
+covering
+patch_trial : Text → Text → Text → Text → Text → IO ()
+patch_trial git editor examples directory name = do
+  let root = directory ++ "/" ++ name
+  let files = examples ++ "/compiler-cases/"
+  let project = examples ++ "/multi-sed-symbols/"
+  let rules = project ++ name ++ ".tsv"
+  let inverse = if name ≟ "swap" then rules else project ++ "undo-rotate.tsv"
+  let definitions = root ++ "/examples/Operations.idric"
+  let assembly = root ++ "/tests/arm/backend_selftest.S"
+  let original = files ++ "control/Operations.idric"
+  let caller = files ++ "control/backend_selftest.S"
+  let stale = files ++ "omitted/backend_selftest.S"
+  let change = \table ⇒ [editor, "patch", table, definitions, assembly]
+  let apply = \file ⇒ [git, "-C", root, "apply", file]
+  fresh root
+  run [git, "-C", root, "init", "--quiet"] (root ++ "/init") 0
+  fresh (root ++ "/examples")
+  fresh (root ++ "/tests")
+  fresh (root ++ "/tests/arm")
+  save definitions !(read_source original)
+  save assembly !(read_source caller)
+  run (change rules) (root ++ "/forward") 0
+  run (apply (root ++ "/forward.out")) (root ++ "/apply") 0
+  if name ≟ "swap" then do
+    same_file definitions (files ++ "swap/Operations.idric")
+    same_file assembly (files ++ "swap/backend_selftest.S")
+   else do
+    same_file definitions (project ++ "cases/rotated.declarations")
+    same_file assembly (project ++ "cases/rotated.calls")
+  putStrLn ("PASS " ++ name ++ " patch")
+  run (change inverse) (root ++ "/inverse") 0
+  run (apply (root ++ "/inverse.out")) (root ++ "/restore") 0
+  same_file definitions original
+  same_file assembly caller
+  putStrLn ("PASS " ++ name ++ " inverse")
+  save assembly !(read_source stale)
+  run (apply (root ++ "/forward.out")) (root ++ "/stale") 1
+  diagnostic ← read_source (root ++ "/stale.err")
+  if isInfixOf "tests/arm/backend_selftest.S" diagnostic then pure ()
+     else fail_check "unexpected patch refusal"
+  same_file definitions original
+  same_file assembly stale
+  putStrLn ("PASS " ++ name ++ " stale pair unchanged")
+
+covering
+all_masks : Text → Text → Text → Text → IO ()
+all_masks program rules fixtures scratch = do
+  if all (isPrefixOf "/") [program, rules, fixtures, scratch] then pure ()
+     else fail_check "use absolute paths"
+  fresh scratch
+  exports ← variants fixtures "Operations.idric" [5, 9]
+  calls ← variants fixtures "backend_selftest.S" [23, 31, 122, 130]
+  let original = fixtures ++ "/control/"
+  let trial = Check (escapeCmd [program, "check", rules, original ++ "Operations.idric",
+                                original ++ "backend_selftest.S"]) scratch
+  let pairs = [(left, right) | left ← exports, right ← calls]
+  if length pairs ≟ 64 then pure () else fail_check "expected 64 pairs"
+  for_ pairs $ \((names, source), (sites, assembly)) ⇒ do
+    let name = names ++ sites
+    let candidate = scratch ++ "/" ++ name
+    let diagnostic = if not (names ≟ "11") then "mismatch: exports\n"
+                     else if sites ≟ "1111" then "" else "mismatch: calls\n"
+    save (candidate ++ ".idric") source
+    save (candidate ++ ".S") assembly
+    check_pair trial name (candidate ++ ".idric") (candidate ++ ".S") diagnostic
+  let omitted = fixtures ++ "/omitted/"
+  source ← read_source (omitted ++ "Operations.idric")
+  assembly ← read_source (omitted ++ "backend_selftest.S")
+  if lookup "11" exports ≟ Just source && lookup "1101" calls ≟ Just assembly then pure ()
+     else fail_check "omitted pair no longer matches 111101"
+  check_pair trial "omitted" (omitted ++ "Operations.idric") (omitted ++ "backend_selftest.S") "mismatch: calls\n"
+
+covering
+main : IO ()
+main = do
+  arguments ← getArgs
+  case arguments of
+    [_, "patch", git, editor, examples, directory] ⇒ do
+      if all (isPrefixOf "/") [git, editor, examples, directory] then pure ()
+         else fail_check "use absolute paths"
+      fresh directory
+      patch_trial git editor examples directory "swap"
+      patch_trial git editor examples directory "rotate"
+    [_, program, rules, fixtures, scratch] ⇒ all_masks program rules fixtures scratch
+    _ ⇒ fail_check "expected EXE RULES COMPILER_CASES_DIR FRESH_SCRATCH or patch GIT EXE EXAMPLES FRESH_SCRATCH"

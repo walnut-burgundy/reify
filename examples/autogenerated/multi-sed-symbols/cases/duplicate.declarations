@@ -1,0 +1,4 @@
+%export "arm-thumb:a"
+%export "arm-thumb:larger"
+%export "arm-thumb:c2"
+%export "arm-thumb:a"

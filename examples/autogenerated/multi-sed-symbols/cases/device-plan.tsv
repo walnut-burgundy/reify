@@ -1,0 +1,5 @@
+role	line	byte	length	old	new
+field	10	358	7	miro-a1	miro-c67
+field	11	377	11	armeabi-v7a	arm64-v8a
+field	12	399	8	miro-c67	miro-a1
+field	13	422	9	arm64-v8a	armeabi-v7a

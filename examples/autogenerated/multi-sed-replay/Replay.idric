@@ -123,6 +123,70 @@ arm_cases retarget inputs directory = do
   run "non-hex-in-third" [fixture "bad-hex", "arm64"] invalid_words
   run "short-third" [fixture "short-word", "arm64"] invalid_words
 
+-- Each reverse command consumes the actual output of the forward command.
+covering
+symbol_cases : Text → Text → Text → IO ()
+symbol_cases editor examples directory = do
+  let project = examples ++ "/multi-sed-symbols/"
+  let sample = \file ⇒ project ++ "cases/" ++ file
+  let files = examples ++ "/compiler-cases/"
+  let definitions = files ++ "control/Operations.idric"
+  let calls = files ++ "control/backend_selftest.S"
+  let observed = \name ⇒ directory ++ "/" ++ name ++ ".stdout"
+  let run = check_case editor directory
+  let swap = project ++ "swap.tsv"
+  let rotate = project ++ "rotate.tsv"
+  run "six-sites" ["plan", swap, definitions, calls] (Matches (sample "swap-plan.tsv"))
+  run "swap-exports" ["exports", swap, definitions, calls] (Matches (files ++ "swap/Operations.idric"))
+  run "swap-calls" ["calls", swap, definitions, calls] (Matches (files ++ "swap/backend_selftest.S"))
+  let swapped = \action ⇒ [action, swap, observed "swap-exports", observed "swap-calls"]
+  run "restore-exports" (swapped "exports") (Matches definitions)
+  run "restore-calls" (swapped "calls") (Matches calls)
+  run "eight-sites" ["plan", rotate, definitions, calls] (Matches (sample "rotate-plan.tsv"))
+  let undo = project ++ "undo-rotate.tsv"
+  let rotated = \action ⇒ [action, undo, observed "rotate-exports", observed "rotate-calls"]
+  run "rotate-exports" ["exports", rotate, definitions, calls] (Matches (sample "rotated.declarations"))
+  run "rotate-calls" ["calls", rotate, definitions, calls] (Matches (sample "rotated.calls"))
+  run "undo-exports" (rotated "exports") (Matches definitions)
+  run "undo-calls" (rotated "calls") (Matches calls)
+  let mini = sample "mini.tsv"
+  let tiny = \action, rules ⇒ [action, rules, sample "mini.declarations", sample "mini.calls"]
+  run "new-exports" (tiny "exports" mini) (Matches (sample "mini.expected-declarations"))
+  run "new-calls" (tiny "calls" mini) (Matches (sample "mini.expected-calls"))
+  run "reorder-exports" (tiny "exports" (sample "mini-reordered.tsv")) (Matches (observed "new-exports"))
+  run "reorder-calls" (tiny "calls" (sample "mini-reordered.tsv")) (Matches (observed "new-calls"))
+  run "wrong-scope" (tiny "check" mini ++ [observed "new-exports", sample "mini.wrong-scope"])
+      (Refuses "mismatch: calls")
+  run "repeated-source" (tiny "patch" (sample "duplicate-source.tsv")) (Refuses "Duplicate source")
+  run "repeated-destination" (tiny "patch" (sample "duplicate-target.tsv")) (Refuses "Duplicate destination")
+  run "open-chain" (tiny "patch" (sample "open-chain.tsv"))
+      (Refuses "The destinations must permute the source names")
+  run "missing-call" ["exports", mini, sample "mini.declarations", sample "incomplete.calls"]
+      (Refuses "Missing call: c2")
+  run "ambiguous-export" ["calls", mini, sample "duplicate.declarations", sample "mini.calls"]
+      (Refuses "Ambiguous export: a")
+  run "address-taken" ["patch", mini, sample "mini.declarations", sample "relocation.calls"]
+      (Refuses "Unsupported use of selected symbol")
+  let unsupported = \name ⇒ run name ["patch", mini, sample "mini.declarations", sample (name ++ ".calls")]
+                               (Refuses "Unsupported assembly syntax")
+  unsupported "quoted"
+  unsupported "continued"
+  unsupported "ignored"
+  let profiles = project ++ "devices.tsv"
+  let build = \name ⇒ examples ++ "/grease-roles/inputs/" ++ name ++ ".tsv"
+  let change = \name ⇒ ["devices", profiles, build name]
+  run "four-fields" ["device-plan", profiles, build "baseline"] (Matches (sample "device-plan.tsv"))
+  run "devices" (change "baseline") (Matches (build "swapped"))
+  run "devices-back" ["devices", profiles, observed "devices"] (Matches (build "baseline"))
+  run "fields-reordered" (change "reordered") (Matches (build "reordered-swapped"))
+  run "names-in-request" (change "sentinel") (Matches (build "sentinel-swapped"))
+  run "same-abi" ["devices", sample "same-abi.tsv", sample "shared-plan.tsv"]
+      (Matches (sample "shared-expected.tsv"))
+  run "wrong-pair" (change "partial") (Refuses "Expected both device and ABI pairs")
+  run "duplicate-field" (change "duplicate") (Refuses "Duplicate field")
+  run "missing-field" (change "missing") (Refuses "Expected both device and ABI pairs")
+  run "incomplete-plan" (change "unterminated") (Refuses "Expected LF-terminated build plan")
+
 covering
 fresh : List Text → Text → IO ()
 fresh paths directory = do
@@ -137,6 +201,9 @@ main : IO ()
 main = do
   arguments ← getArgs
   case arguments of
+    [_, "symbols", editor, examples, directory] ⇒ do
+      fresh [editor, examples] directory
+      symbol_cases editor examples directory
     [_, "arm", retarget, inputs, directory] ⇒ do
       fresh [retarget, inputs] directory
       arm_cases retarget inputs directory
@@ -144,4 +211,4 @@ main = do
       fresh [dispatch, swap, examples] directory
       dispatch_cases dispatch (examples ++ "/dispatch-amendment/inputs") directory
       build_cases swap (examples ++ "/grease-roles/inputs") directory
-    _ ⇒ fail_check "expected arm RETARGET INPUTS NEW_DIRECTORY or DISPATCH SWAP EXAMPLES NEW_DIRECTORY"
+    _ ⇒ fail_check "expected symbols EDITOR EXAMPLES NEW_DIRECTORY, arm RETARGET INPUTS NEW_DIRECTORY or DISPATCH SWAP EXAMPLES NEW_DIRECTORY"

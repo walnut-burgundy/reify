@@ -1,0 +1,6 @@
+schema	kitchen-grease-leaf-plan-v1
+target	one
+target_abi	arm64-v8a
+request_id	one
+companion_abi	arm64-v8a
+companion	two

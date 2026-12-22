@@ -1,0 +1,9 @@
+role	line	byte	length	old	new
+export	13	353	16	float32_neg_test	float32_abs_test
+export	17	475	16	float32_abs_test	float32_sqrt_test
+export	21	599	17	float32_sqrt_test	float32_neg_test
+call	38	812	16	float32_neg_test	float32_abs_test
+call	45	980	16	float32_abs_test	float32_sqrt_test
+call	52	1148	17	float32_sqrt_test	float32_neg_test
+call	108	2820	16	float32_neg_test	float32_abs_test
+call	114	2971	16	float32_abs_test	float32_sqrt_test

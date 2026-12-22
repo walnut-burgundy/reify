@@ -21,6 +21,15 @@ For the first example, compile Retarget and Replay only. Run `T/bin/replay arm T
 
 For the other two examples, run `T/bin/replay T/bin/dispatch T/bin/swap X T/captures`. It requires absolute paths and creates T/captures itself. Each named case leaves .stdout and .stderr files. Exit 0 requires [all 20 results](results.txt). The eleven dispatch cases include six refusals. The nine plan cases include four refusals. Each refusal requires exit 1, zero stdout bytes and the specified diagnostic. The two successful inverse checks for each example compare against the original.
 
+## Public symbols and build roles
+
+Build [MultiSed](../multi-sed-symbols/attempt.md#how-to-run-the-editor)
+and run `T/bin/replay symbols T/bin/multi-sed X T/symbols`. The 34 cases
+check the two-file swap, three-cycle, inverse, refusal diagnostics and
+device exchanges. A [separate verifier](../multi-sed-symbols/verification/attempt.md)
+enumerates candidate file pairs and checks both patches with Git. Its fixtures
+remain outside the editor.
+
 ## Challenge the checker
 
 Apply each negative diff separately to a fresh copy of the module in question, preserving its filename. Use `patch -o NEW_FILE ORIGINAL_FILE < DIFF` with absolute paths and a fresh parent directory. Keep the checked-in expected files untouched. Compile as above and substitute just that executable in a new run with a fresh capture directory.

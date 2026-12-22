@@ -1,0 +1,6 @@
+@ bl a
+	bl	c2 @ bl larger
+ bl   a
+bl a_suffix
+bl larger
+bl a

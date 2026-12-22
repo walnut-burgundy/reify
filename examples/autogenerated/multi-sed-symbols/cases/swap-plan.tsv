@@ -1,0 +1,7 @@
+role	line	byte	length	old	new
+export	5	65	16	float32_sub_test	float32_div_test
+export	9	210	16	float32_div_test	float32_sub_test
+call	23	455	16	float32_sub_test	float32_div_test
+call	31	653	16	float32_div_test	float32_sub_test
+call	122	3201	16	float32_sub_test	float32_div_test
+call	130	3429	16	float32_div_test	float32_sub_test

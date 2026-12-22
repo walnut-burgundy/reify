@@ -1,0 +1,4 @@
+bl a
+bl larger
+bl c2
+.word a

@@ -1,0 +1,5 @@
+--- a/MultiSed.idric
++++ b/MultiSed.idric
+@@ -156 +156 @@
+-          Right (Changed reading selected first second checked (files (rules reading) reading) Refl)
++          Right (Changed reading selected first second checked (files [] reading) Refl)

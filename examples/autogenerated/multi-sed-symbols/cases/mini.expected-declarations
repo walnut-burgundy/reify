@@ -1,0 +1,7 @@
+-- Idriç %export "arm-thumb:larger"
+%export  "arm-thumb:larger" -- leave a
+a : Float32
+%export	"arm-thumb:a"
+c2 : Float32
+%export "arm-thumb:c2"
+larger : Float32

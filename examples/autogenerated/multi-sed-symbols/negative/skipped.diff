@@ -1,0 +1,8 @@
+--- a/MultiSed.idric
++++ b/MultiSed.idric
+@@ -130,2 +130,5 @@
+   references ← traverse (read_call names) (lines (assembly source))
++  let references = case splitAt 121 references of
++        (before, missed :: after) ⇒ before ++ Fixed (render [] missed) :: after
++        _ ⇒ references
+   _ ← traverse (require_binding definitions references) names

@@ -1,0 +1,258 @@
+module MultiSed
+
+import Data.Buffer
+import Data.List
+import Data.List1
+import Data.Text
+import Decidable.Equality
+import System
+import System.File
+import Simultaneous
+import BuildRoles
+
+-- The request is a permutation. The two grammars select where it acts.
+record Sources where
+  constructor PairOfFiles
+  declarations : Text
+  assembly : Text
+
+record Reading where
+  constructor Bindings
+  rules : List Rule
+  exports : List Line
+  calls : List Line
+
+files : List Rule → Reading → Sources
+files moves reading =
+  PairOfFiles (unlines (map (render moves) (exports reading)))
+              (unlines (map (render moves) (calls reading)))
+
+-- External ARM symbols use ASCII, even in a source with UTF-8 comments.
+initial : Char → Bool
+initial letter = letter ≟ '_' || (letter >= 'A' && letter <= 'Z') ||
+                 (letter >= 'a' && letter <= 'z')
+
+continuation : Char → Bool
+continuation letter = initial letter || (letter >= '0' && letter <= '9')
+
+symbol : Text → Bool
+symbol text = case unpack text of
+  [] ⇒ False
+  first :: rest ⇒ initial first && all continuation rest
+
+read_rule : Text → Either Text Rule
+read_rule row =
+  case forget (split (≟ '\t') row) of
+    [old, new] ⇒ if symbol old && symbol new && not (old ≟ new)
+                   then Right (Move old new)
+                   else Left "Expected two distinct ARM symbol names"
+    _ ⇒ Left "Expected two tab-separated names per rule"
+
+permutation : Text → Either Text (List Rule)
+permutation request = do
+  moves ← traverse read_rule (lines request)
+  let old = map original_name moves
+  let new = map new_name moves
+  if null old then Left "Empty permutation"
+    else if not (nub old ≟ old) then Left "Duplicate source"
+    else if not (nub new ≟ new) then Left "Duplicate destination"
+    else if all (\name ⇒ elem name old) new then Right moves
+    else Left "The destinations must permute the source names"
+
+space : Char → Bool
+space letter = letter ≟ ' ' || letter ≟ '\t'
+
+-- Require an exact target-specific directive. An identically spelled
+-- local definition, type signature or line comment is outside this role.
+read_export : Text → Either Text Line
+read_export line =
+  let (indent, body) = span space line
+      (keyword, rest) = break space body
+      (gap, token) = span space rest
+      marker = "\"arm-thumb:" in
+  if isPrefixOf "--" body || isPrefixOf "|||" body then Right (Fixed line)
+    else if isInfixOf "{-" body || isInfixOf "-}" body || isInfixOf "\"\"\"" body
+    then Left "Unsupported multiline Idriç syntax"
+    else if keyword ≟ "%export" && isPrefixOf marker token then
+      let (name, suffix) = span continuation (pack (drop (length (unpack marker)) (unpack token))) in
+      case unpack suffix of
+        '"' :: trail ⇒
+          let tail_text = pack (dropWhile space trail) in
+          if symbol name && (tail_text ≟ "" || isPrefixOf "--" tail_text)
+            then Right (Bound (indent ++ keyword ++ gap ++ marker) name suffix)
+            else Left "Malformed ARM export"
+        _ ⇒ Left "Malformed ARM export"
+    else if isInfixOf "%export" body then Left "Unsupported export directive"
+    else Right (Fixed line)
+
+-- Refuse other live uses of selected names. In particular, silently leaving
+-- a .word relocation or a tail branch behind could change its binding.
+mentions : List Text → Text → Bool
+mentions names body =
+  any (\word ⇒ elem word names) (forget (split (not . continuation) body))
+
+read_call : List Text → Text → Either Text Line
+read_call names line =
+  let (code, comment) = break (≟ '@') line
+      (indent, body) = span space code
+      (opcode, rest) = break space body
+      (gap, operand) = span space rest
+      (name, trail) = span continuation operand in
+  if any (\marker ⇒ isInfixOf marker line) ["/*", "*/", "\\"] ||
+     any (\marker ⇒ isInfixOf marker code) [";", "'"] ||
+     (isInfixOf "\"" code && not (comment ≟ "")) ||
+     any (\marker ⇒ isPrefixOf marker body) ["#", ".macro", ".include", ".if", ".rept", ".irp", ".end"]
+    then Left "Unsupported assembly syntax"
+    else if opcode ≟ "bl" then
+      if symbol name && all space (unpack trail)
+        then Right (Bound (indent ++ opcode ++ gap) name (trail ++ comment))
+        else Left "Unsupported direct call"
+    else if mentions names code then Left "Unsupported use of selected symbol"
+    else Right (Fixed line)
+
+matches : Text → Line → Bool
+matches name (Fixed _) = False
+matches name (Bound _ bound _) = bound ≟ name
+
+require_binding : List Line → List Line → Text → Either Text ()
+require_binding definitions references name =
+  case filter (matches name) definitions of
+    [] ⇒ Left ("Missing export: " ++ name)
+    [_] ⇒ if any (matches name) references then Right ()
+          else Left ("Missing call: " ++ name)
+    _ ⇒ Left ("Ambiguous export: " ++ name)
+
+discover : Text → Sources → Either Text Reading
+discover request source = do
+  moves ← permutation request
+  let names = map original_name moves
+  definitions ← traverse read_export (lines (declarations source))
+  references ← traverse (read_call names) (lines (assembly source))
+  _ ← traverse (require_binding definitions references) names
+  pure (Bindings moves definitions references)
+
+-- A proof about reconstruction alone would admit a reading with all lines
+-- fixed. Require the actual discovery result for these particular inputs.
+record Change (request : Text) (original : Sources) where
+  constructor Changed
+  reading : Reading
+  selected : discover request original = Right reading
+  exact_declarations : declarations original = declarations (files [] reading)
+  exact_assembly : assembly original = assembly (files [] reading)
+  checked : Conforms (rules reading) (exports reading ++ calls reading)
+  result : Sources
+  simultaneous : result = files (rules reading) reading
+
+transform : (request : Text) → (original : Sources) → Either Text (Change request original)
+transform request original with (discover request original) proof selected
+  _ | Left reason = Left reason
+  _ | Right reading =
+    case decEq (declarations original) (declarations (files [] reading)) of
+      No _ ⇒ Left "Expected LF-terminated declarations"
+      Yes first ⇒ case decEq (assembly original) (assembly (files [] reading)) of
+        No _ ⇒ Left "Expected LF-terminated assembly"
+        Yes second ⇒ do
+          checked ← verify (rules reading) (exports reading ++ calls reading)
+          Right (Changed reading selected first second checked (files (rules reading) reading) Refl)
+
+table : List Text → Text
+table rows = unlines ("role\tline\tbyte\tlength\told\tnew" :: rows)
+
+plan : Reading → Text
+plan reading =
+  table (list_changes "export" (rules reading) 1 0 (exports reading) ++
+     list_changes "call" (rules reading) 1 0 (calls reading))
+
+-- One full-context hunk per file. A single git apply checks both original
+-- files before making either change. The paths are fixed by the ARM example.
+patch_file : Text → Text → Text → Text
+patch_file path before after =
+  let old = lines before
+      new = lines after
+      hunk = "@@ -1," ++ show (length old) ++ " +1," ++ show (length new) ++ " @@"
+      diff = \pair ⇒ if fst pair ≟ snd pair then [" " ++ fst pair]
+                        else ["-" ++ fst pair, "+" ++ snd pair] in
+    unlines (["--- a/" ++ path, "+++ b/" ++ path, hunk] ++ concatMap diff (zip old new))
+
+patch : Sources → Sources → Text
+patch source changed =
+  patch_file "examples/Operations.idric" (declarations source) (declarations changed) ++
+  patch_file "tests/arm/backend_selftest.S" (assembly source) (assembly changed)
+
+covering
+refuse : Text → IO value
+refuse reason = do
+  _ ← fPutStrLn stderr reason
+  exitFailure
+
+-- A decoder that replaces invalid bytes or truncates a file at NUL could
+-- hide a difference from check. Compare the round trip before binding.
+covering
+read_source : Text → IO Text
+read_source path = do
+  Right buffer ← createBufferFromFile path
+    | Left problem ⇒ refuse (path ++ " " ++ show problem)
+  size ← rawSize buffer
+  bytes ← bufferData' buffer
+  if elem 0 bytes || elem 13 bytes then refuse "Expected text without NUL or CR" else pure ()
+  if size ≟ 0 then pure "" else do
+    source ← getString buffer 0 size
+    Just copy ← newBuffer (stringByteLength source)
+      | Nothing ⇒ refuse "Cannot allocate UTF-8 buffer"
+    setString copy 0 source
+    encoded ← bufferData' copy
+    if encoded ≟ bytes then pure source else refuse "Invalid UTF-8"
+
+covering
+read_pair : Text → Text → IO Sources
+read_pair first second = do
+  definitions ← read_source first
+  references ← read_source second
+  pure (PairOfFiles definitions references)
+
+covering
+check_pair : Sources → Sources → IO ()
+check_pair expected actual =
+  if not (declarations expected ≟ declarations actual) then refuse "mismatch: exports"
+    else if not (assembly expected ≟ assembly actual) then refuse "mismatch: calls"
+    else putStrLn "OK"
+
+covering
+edit_symbols : Text → Text → Text → Text → List Text → IO ()
+edit_symbols action rule_file definitions references options = do
+  request ← read_source rule_file
+  source ← read_pair definitions references
+  Right change ← pure (transform request source)
+    | Left reason ⇒ refuse reason
+  let changed = result change
+  case (action, options) of
+    ("plan", []) ⇒ putStr (plan (reading change))
+    ("patch", []) ⇒ putStr (patch source changed)
+    ("exports", []) ⇒ putStr (declarations changed)
+    ("calls", []) ⇒ putStr (assembly changed)
+    ("check", [first, second]) ⇒ do
+      candidate ← read_pair first second
+      check_pair changed candidate
+    _ ⇒ refuse "Expected plan, patch, exports, calls or check with two candidate paths"
+
+covering
+edit_roles : Text → Text → Text → IO ()
+edit_roles action profile_file plan_file = do
+  profiles ← read_source profile_file
+  build_plan ← read_source plan_file
+  Right change ← pure (exchange profiles build_plan)
+    | Left reason ⇒ refuse reason
+  case action of
+    "devices" ⇒ putStr (after_exchange change)
+    "device-plan" ⇒ putStr (table (role_edits change))
+    _ ⇒ refuse "Expected devices or device-plan"
+
+covering
+main : IO ()
+main = do
+  arguments ← getArgs
+  case arguments of
+    [_, action, profiles, build_plan] ⇒ edit_roles action profiles build_plan
+    _ :: action :: request :: definitions :: references :: options ⇒
+      edit_symbols action request definitions references options
+    _ ⇒ refuse "Expected ACTION RULES DECLARATIONS ASSEMBLY or devices PROFILES BUILD_PLAN"

@@ -1,0 +1,97 @@
+module BuildRoles
+
+import Data.List
+import Data.List1
+import Data.Text
+import Decidable.Equality
+import Simultaneous
+
+-- The independent profile table has one model and one ABI per row.
+-- Either device may be first. Approval fields belong to the caller.
+record Profile where
+  constructor Device
+  model : Text
+  abi : Text
+
+record Assignment where
+  constructor Assigned
+  moves : List Rule
+  fields : List Line
+
+columns : Text → Either Text (Text, Text)
+columns line = case forget (split (≟ '\t') line) of
+  ["", _] ⇒ Left "Empty key"
+  [_, ""] ⇒ Left "Empty value"
+  [key, value] ⇒ Right (key, value)
+  _ ⇒ Left "Expected two columns"
+
+profile : Text → Either Text Profile
+profile line = do
+  (name, architecture) ← columns line
+  pure (Device name architecture)
+
+role : (Text, Text) → Line
+role (key, value) =
+  if elem key ["target", "target_abi", "companion", "companion_abi"]
+    then Bound (key ++ "\t") value ""
+    else Fixed (key ++ "\t" ++ value)
+
+paired : List (Text, Text) → Profile → Profile → Bool
+paired rows target companion =
+  lookup "target" rows ≟ Just (model target) &&
+  lookup "target_abi" rows ≟ Just (abi target) &&
+  lookup "companion" rows ≟ Just (model companion) &&
+  lookup "companion_abi" rows ≟ Just (abi companion)
+
+swap : Text → Text → List Rule
+swap left right = if left ≟ right then [] else [Move left right, Move right left]
+
+assign : Text → Text → Either Text Assignment
+assign profiles plan = do
+  [first, second] ← traverse profile (lines profiles)
+    | _ ⇒ Left "Expected two device profiles"
+  let names = [model first, model second]
+  if model first ≟ model second || elem (abi first) names || elem (abi second) names
+    then Left "Ambiguous device profiles" else pure ()
+  rows ← traverse columns (lines plan)
+  let keys = map fst rows
+  if not (nub keys ≟ keys) then Left "Duplicate field" else pure ()
+  if not (lookup "schema" rows ≟ Just "kitchen-grease-leaf-plan-v1")
+    then Left "Unsupported plan schema" else pure ()
+  if not (paired rows first second || paired rows second first)
+    then Left "Expected both device and ABI pairs" else pure ()
+  pure (Assigned (swap (model first) (model second) ++ swap (abi first) (abi second))
+                 (map role rows))
+
+render_plan : List Rule → Assignment → Text
+render_plan rules layout = unlines (map (render rules) (fields layout))
+
+export
+record Exchange (profiles : Text) (plan : Text) where
+  constructor Exchanged
+  layout : Assignment
+  accepted : assign profiles plan = Right layout
+  source_matches : plan = render_plan [] layout
+  checked : Conforms (moves layout) (fields layout)
+  result : Text
+  both_moved : result = render_plan (moves layout) layout
+
+export
+exchange : (profiles, plan : Text) → Either Text (Exchange profiles plan)
+exchange profiles plan with (assign profiles plan) proof accepted
+  _ | Left reason = Left reason
+  _ | Right layout = case decEq plan (render_plan [] layout) of
+    No _ ⇒ Left "Expected LF-terminated build plan"
+    Yes exact ⇒ do
+      checked ← verify (moves layout) (fields layout)
+      Right (Exchanged layout accepted exact checked (render_plan (moves layout) layout) Refl)
+
+export
+after_exchange : Exchange profiles plan → Text
+after_exchange change = result change
+
+export
+role_edits : Exchange profiles plan → List Text
+role_edits change =
+  let assignment = layout change in
+    list_changes "field" (moves assignment) 1 0 (fields assignment)

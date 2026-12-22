@@ -1,0 +1,66 @@
+module Simultaneous
+
+import Data.Buffer
+import Data.Text
+import Data.So
+import Data.List
+
+public export
+data Line = Fixed Text | Bound Text Text Text
+
+public export
+record Rule where
+  constructor Move
+  original_name : Text
+  new_name : Text
+
+-- All consumers use this simultaneous substitution. Looking up an emitted
+-- name a second time would undo a swap or advance a longer cycle twice.
+export
+substitute : List Rule → Text → Text
+substitute [] name = name
+substitute (rule :: more) name =
+  if original_name rule ≟ name then new_name rule else substitute more name
+
+export
+render : List Rule → Line → Text
+render moves (Fixed text) = text
+render moves (Bound before name after) = before ++ substitute moves name ++ after
+
+-- Check the rule table directly, independently of substitute. If an edit
+-- is missing, conflicting or cascaded, it cannot justify the result.
+agrees : List Rule → Line → Bool
+agrees moves (Fixed text) = render moves (Fixed text) ≟ text
+agrees moves (Bound before name after) =
+  let actual = render moves (Bound before name after) in
+    case [new_name rule | rule ← moves, original_name rule ≟ name] of
+      [] ⇒ actual ≟ (before ++ name ++ after)
+      [wanted] ⇒ actual ≟ (before ++ wanted ++ after)
+      _ ⇒ False
+
+export
+Conforms : List Rule → List Line → Type
+Conforms moves rows = So (all (agrees moves) rows)
+
+export
+verify : (moves : List Rule) → (rows : List Line) → Either Text (Conforms moves rows)
+verify moves rows =
+  case decSo (all (agrees moves) rows) of
+    Yes satisfied ⇒ Right satisfied
+    No _ ⇒ Left "Rendered line violates the requested mapping"
+
+-- Offsets are zero-based UTF-8 bytes in the original file. Lines start at 1.
+export
+list_changes : Text → List Rule → Number → Int → List Line → List Text
+list_changes role moves number offset [] = []
+list_changes role moves number offset (line :: rest) =
+  let next = offset + stringByteLength (render [] line) + 1
+      later = list_changes role moves (S number) next rest in
+    case line of
+      Fixed _ ⇒ later
+      Bound before name _ ⇒
+        let destination = substitute moves name in
+        if destination ≟ name then later
+        else (role ++ "\t" ++ show number ++ "\t" ++
+              show (offset + stringByteLength before) ++ "\t" ++
+              show (stringByteLength name) ++ "\t" ++ name ++ "\t" ++ destination) :: later

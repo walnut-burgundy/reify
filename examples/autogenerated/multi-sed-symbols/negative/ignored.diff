@@ -1,0 +1,5 @@
+--- a/Simultaneous.idric
++++ b/Simultaneous.idric
+@@ -23 +23 @@
+-  if original_name rule ≟ name then new_name rule else substitute more name
++  if original_name rule ≟ name then name else substitute more name
