@@ -1,0 +1,5 @@
+--- a/Dispatch.idric
++++ b/Dispatch.idric
+@@ -16 +16 @@
+-      instruction = "Replace L" ++ round_id ++ "'s R" ++ round_id ++ " Copper time with 19 minutes." in
++      instruction = "Replace L" ++ round_id ++ "'s R42 Copper time with 19 minutes." in

@@ -1,0 +1,6 @@
+--- a/Swap.idric
++++ b/Swap.idric
+@@ -38,3 +37,0 @@
+-        "target_abi"    ⇒ abi primary
+-        "companion"     ⇒ model (other primary)
+-        "companion_abi" ⇒ abi (other primary)

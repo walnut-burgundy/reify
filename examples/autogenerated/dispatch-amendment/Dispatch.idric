@@ -1,0 +1,64 @@
+module Dispatch
+
+import Data.List
+import Data.Text
+import Decidable.Equality
+import System
+import System.File
+
+-- A single accepted reading of a signed amendment in the dispatch exercise.
+amendment_marker : Text
+amendment_marker = "Record, signed dispatch amendment "
+
+packet : List Text → Text → List Text → Text
+packet earlier round_id later =
+  let header = amendment_marker ++ "A" ++ round_id ++ ", round R" ++ round_id ++ ", sequence 2:"
+      instruction = "Replace L" ++ round_id ++ "'s R" ++ round_id ++ " Copper time with 19 minutes." in
+    unlines (earlier ++ (header :: instruction :: later))
+
+record Change (source : Text) (old_round : Text) (new_round : Text) where
+  constructor Retarget
+  earlier_lines : List Text
+  later_lines : List Text
+  original_matches : source = packet earlier_lines old_round later_lines
+  result : Text
+  complete_change : result = packet earlier_lines new_round later_lines
+
+round_digits : Text → Bool
+round_digits digits = not (digits ≟ "") && all isDigit (unpack digits)
+
+starts_amendment : Text → Bool
+starts_amendment = isPrefixOf amendment_marker
+
+retarget : (source : Text) → (old_round : Text) → (new_round : Text) →
+           Either Text (Change source old_round new_round)
+retarget source old_round new_round =
+  if not (round_digits old_round && round_digits new_round)
+     then Left "Expected decimal round numbers"
+     else case Data.List.break starts_amendment (lines source) of
+       (earlier, header :: instruction :: later) ⇒
+         if any starts_amendment (instruction :: later)
+            then Left "Ambiguous amendment"
+            else case decEq source (packet earlier old_round later) of
+              No _ ⇒ Left "Inconsistent amendment or unsupported packet format"
+              Yes original ⇒
+                Right (Retarget earlier later original (packet earlier new_round later) Refl)
+       _ ⇒ Left "Missing or incomplete amendment"
+
+-- Only the file and terminal actions depend on external I/O.
+covering
+refuse : Text → IO ()
+refuse reason = do
+  _ ← fPutStrLn stderr reason
+  exitFailure
+
+covering
+main : IO ()
+main = do
+  [_, path, old_round, new_round] ← getArgs
+    | _ ⇒ refuse "Expected a packet path, original round digits and replacement round digits"
+  Right source ← readFile path
+    | Left problem ⇒ refuse (show problem)
+  case retarget source old_round new_round of
+    Left reason ⇒ refuse reason
+    Right change ⇒ putStr (result change)

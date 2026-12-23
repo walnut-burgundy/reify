@@ -1,0 +1,5 @@
+--- inputs/lane-challenged-other-round.txt
++++ shared-output.txt
+@@ -16 +16 @@
+-Replace L41's R41 Copper time with 19 minutes.
++Replace L41's R42 Copper time with 19 minutes.

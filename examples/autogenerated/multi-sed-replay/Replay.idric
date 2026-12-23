@@ -1,0 +1,141 @@
+module Replay
+
+import Data.Buffer
+import Data.Text
+import System
+import System.Directory
+import System.Escape
+import System.File
+
+data Expectation = Matches Text | Refuses Text
+
+Bytes : Type
+Bytes = List Bits8
+
+-- Report one-based positions, as in cmp.
+difference : Number → Bytes → Bytes → Maybe Text
+difference position [] [] = Nothing
+difference position [] (_ :: _) = Just ("extra byte at " ++ show position)
+difference position (_ :: _) [] = Just ("missing byte at " ++ show position)
+difference position (wanted :: rest) (actual :: more) =
+  if wanted ≟ actual then difference (S position) rest more
+  else Just ("byte " ++ show position ++ " expected " ++ show wanted ++ " got " ++ show actual)
+
+-- The supplied executable must terminate and its capture files must be finite.
+covering
+fail_check : Text → IO value
+fail_check message = do
+  _ ← fPutStrLn stderr ("FAIL " ++ message)
+  exitFailure
+
+covering
+read_bytes : Text → IO Bytes
+read_bytes path = do
+  Right contents ← createBufferFromFile path
+    | Left problem ⇒ fail_check (path ++ " " ++ show problem)
+  bufferData' contents
+
+covering
+check_bytes : Text → Bytes → Text → IO ()
+check_bytes label expected path = do
+  observed ← read_bytes path
+  case difference 1 expected observed of
+    Nothing ⇒ pure ()
+    Just detail ⇒ fail_check (label ++ " " ++ detail)
+
+covering
+check_case : Text → Text → Text → List Text → Expectation → IO ()
+check_case program directory name arguments expectation = do
+  let capture = directory ++ "/" ++ name
+  let output = capture ++ ".stdout"
+  let errors = capture ++ ".stderr"
+  expected ← case expectation of
+    Matches path ⇒ read_bytes path
+    Refuses _ ⇒ pure []
+  -- All fixture diagnostics are ASCII.
+  let diagnostic : Bytes = case expectation of
+        Matches _ ⇒ []
+        Refuses reason ⇒ map (\letter ⇒ cast (ord letter)) (unpack (reason ++ "\n"))
+  let required : Int = case expectation of
+        Matches _ ⇒ 0
+        Refuses _ ⇒ 1
+  let command = escapeCmd (program :: arguments)
+  status ← system (command ++ " > " ++ escapeArg output ++ " 2> " ++ escapeArg errors)
+  if status ≟ required then pure ()
+     else fail_check (name ++ " exit expected " ++ show required ++ " got " ++ show status)
+  check_bytes (name ++ " stdout") expected output
+  check_bytes (name ++ " stderr") diagnostic errors
+  putStrLn ("PASS " ++ name)
+
+covering
+dispatch_cases : Text → Text → Text → IO ()
+dispatch_cases dispatch inputs directory = do
+  let run = \name, source, before, after ⇒ check_case dispatch directory name [source, before, after]
+  let fixture = \name ⇒ inputs ++ "/" ++ name ++ ".txt"
+  let initial = fixture "lane-corrected"
+  let inconsistent = Refuses "Inconsistent amendment or unsupported packet format"
+  run "forward" initial "42" "41" (Matches (fixture "lane-challenged-other-round"))
+  run "reverse" (directory ++ "/forward.stdout") "41" "42" (Matches initial)
+  run "second" (fixture "second") "7" "103" (Matches (fixture "second-expected"))
+  run "second-reverse" (directory ++ "/second.stdout") "103" "7" (Matches (fixture "second"))
+  run "unchanged" initial "42" "42" (Matches initial)
+  run "duplicate" (fixture "duplicate") "42" "41" (Refuses "Ambiguous amendment")
+  run "inconsistent" (fixture "inconsistent") "42" "41" inconsistent
+  run "incomplete" (fixture "incomplete") "42" "41" inconsistent
+  run "missing" (fixture "lane-challenged") "42" "41" (Refuses "Missing or incomplete amendment")
+  run "wrong-round" initial "10" "41" inconsistent
+  run "invalid" initial "42" "x" (Refuses "Expected decimal round numbers")
+
+covering
+build_cases : Text → Text → Text → IO ()
+build_cases swap inputs directory = do
+  let fixture = \name ⇒ inputs ++ "/" ++ name ++ ".tsv"
+  let run = \name, source ⇒ check_case swap directory name [source]
+  let invalid = Refuses "Inconsistent device pair, ABI or line endings"
+  run "swap" (fixture "baseline") (Matches (fixture "swapped"))
+  run "restore" (directory ++ "/swap.stdout") (Matches (fixture "baseline"))
+  run "reordered" (fixture "reordered") (Matches (fixture "reordered-swapped"))
+  run "reordered-inverse" (directory ++ "/reordered.stdout") (Matches (fixture "reordered"))
+  run "sentinel" (fixture "sentinel") (Matches (fixture "sentinel-swapped"))
+  run "partial" (fixture "partial") invalid
+  run "duplicate-key" (fixture "duplicate") (Refuses "Duplicate field")
+  run "missing-key" (fixture "missing") (Refuses "Missing role field")
+  run "unterminated" (fixture "unterminated") invalid
+
+covering
+arm_cases : Text → Text → Text → IO ()
+arm_cases retarget inputs directory = do
+  let fixture = \name ⇒ inputs ++ "/" ++ name ++ ".tsv"
+  let run = check_case retarget directory
+  let thumb = fixture "thumb2"
+  let small = Refuses "Three Float32 values need 12 bytes"
+  run "to-arm64" [thumb, "arm64"] (Matches (fixture "arm64"))
+  run "back-to-thumb" [directory ++ "/to-arm64.stdout", "thumb2"] (Matches thumb)
+  run "budget-only" [thumb, "thumb2", "24"] (Matches (fixture "roomier"))
+  run "new-data" [fixture "other-thumb2", "arm64"] (Matches (fixture "other-arm64"))
+  run "thumb-short" [thumb, "thumb2", "11"] small
+  run "arm64-short" [thumb, "arm64", "11"] small
+  run "wrong-mode" [fixture "a32", "arm64"] (Refuses "Inconsistent source plan")
+
+covering
+fresh : List Text → Text → IO ()
+fresh paths directory = do
+  if all (isPrefixOf "/") (directory :: paths) then pure ()
+     else fail_check "use absolute paths"
+  Right () ← createDir directory
+    | Left problem ⇒ fail_check ("cannot create fresh directory " ++ show problem)
+  pure ()
+
+covering
+main : IO ()
+main = do
+  arguments ← getArgs
+  case arguments of
+    [_, "arm", retarget, inputs, directory] ⇒ do
+      fresh [retarget, inputs] directory
+      arm_cases retarget inputs directory
+    [_, dispatch, swap, examples, directory] ⇒ do
+      fresh [dispatch, swap, examples] directory
+      dispatch_cases dispatch (examples ++ "/dispatch-amendment/inputs") directory
+      build_cases swap (examples ++ "/grease-roles/inputs") directory
+    _ ⇒ fail_check "expected arm RETARGET INPUTS NEW_DIRECTORY or DISPATCH SWAP EXAMPLES NEW_DIRECTORY"

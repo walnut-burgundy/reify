@@ -1,0 +1,9 @@
+input	answer	observation	format	checkpoint	silver_minutes	copper_minutes	decision	calculation	verdict
+lane-corrected	dispatch-silver	ANSWER	PASS	N/A	PASS	PASS	PASS	N/A	PASS
+lane-corrected	dispatch-copper	ANSWER	PASS	N/A	PASS	FAIL	FAIL	N/A	FAIL
+lane-corrected	reversed-silver	ANSWER	PASS	N/A	PASS	PASS	PASS	N/A	PASS
+lane-corrected	reversed-copper	ANSWER	PASS	N/A	PASS	FAIL	FAIL	N/A	FAIL
+lane-challenged-other-round	dispatch-silver	ANSWER	PASS	N/A	PASS	FAIL	FAIL	N/A	FAIL
+lane-challenged-other-round	dispatch-copper	ANSWER	PASS	N/A	PASS	PASS	PASS	N/A	PASS
+lane-challenged-other-round	reversed-silver	ANSWER	PASS	N/A	PASS	FAIL	FAIL	N/A	FAIL
+lane-challenged-other-round	reversed-copper	ANSWER	PASS	N/A	PASS	PASS	PASS	N/A	PASS

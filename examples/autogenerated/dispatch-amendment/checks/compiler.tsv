@@ -1,0 +1,6 @@
+compiler	isomorphisms/Idric	5601ad395c852602f680c953903ddfb019b6ae7f
+runtime	ChezScheme	10.4.1
+runtime_source_sha256	2e74952db7bc177f0c3602e2217a341ba677d733eec4cd7726418c3a4e1ef308
+material_verifier	isomorphisms/ai-ci	f4c60ef97eff659dcaccbcf51ae0e04e61bb350a
+platform	Linux x86_64
+providers	system libc, libm and ELF loader

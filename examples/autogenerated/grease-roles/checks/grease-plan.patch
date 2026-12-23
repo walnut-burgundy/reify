@@ -1,0 +1,25 @@
+--- a/tests/grease-plan/check.pi
++++ b/tests/grease-plan/check.pi
+@@ -261,3 +261,22 @@
+ history("history-middle", 3, False)
+ history("history-last", 7, False)
+ history("history-repeat", 3, True)
++
++# Compare the same payload under generic and A1-specific admission.
++fixtures ∈ Path ← Path(args[5]).parent
++original_payload ∈ bytes ← fixtures.joinpath("baseline.tsv").read_bytes()
++swapped_payload ∈ bytes ← fixtures.joinpath("swapped.tsv").read_bytes()
++partial_payload ∈ bytes ← fixtures.joinpath("partial.tsv").read_bytes()
++reordered_payload ∈ bytes ← fixtures.joinpath("reordered.tsv").read_bytes()
++single_field_control ∈ bytes ← plan.replace(b"target\tmiro-a1", b"target\tmiro-c67")
++if plan != original_payload or partial_payload != single_field_control:
++    raise AssertionError("Kitchen output or upstream single-field control changed")
++check("baseline-original", original_payload, "FIXTURE_PASS", 1, 1, admitted, admitted)
++check("controlled-original", original_payload, "FIXTURE_PASS", 1, 1, admitted, admitted)
++check("baseline-swapped", swapped_payload, "FIXTURE_PASS", 1, 1, admitted, admitted)
++check("controlled-swapped", swapped_payload, "PLAN-TARGET", 0, 0, admitted, admitted)
++check("baseline-partial", partial_payload, "FIXTURE_PASS", 1, 1, admitted, admitted)
++check("controlled-partial", partial_payload, "PLAN-TARGET", 0, 0, admitted, admitted)
++check("baseline-reordered", reordered_payload, "FIXTURE_PASS", 1, 1, admitted, admitted)
++check("controlled-reordered", reordered_payload, "FIXTURE_PASS", 1, 1, admitted, admitted)
++check("controlled-restored", original_payload, "FIXTURE_PASS", 1, 1, admitted, admitted)

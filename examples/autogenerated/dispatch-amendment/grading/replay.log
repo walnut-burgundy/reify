@@ -1,0 +1,7 @@
+PASS missing rejected: missing packet: lane-repeated
+PASS changed rejected: packet digest mismatch: lane-repeated
+PASS plan rejected: packet identity or plan changed: continuity-record
+PASS omit-valid-lane-repeated rejected: a valid answer and one shortcut for every packet
+PASS omit-shortcut-lane-repeated rejected: a valid answer and one shortcut for every packet
+PASS review shortcuts matched 19/19, failed 4/4 interventions, accepted 4/4 alternatives
+PASS 60 controls per order, 11 original shortcut matches, 8 rejected shortcuts, model trials 0
