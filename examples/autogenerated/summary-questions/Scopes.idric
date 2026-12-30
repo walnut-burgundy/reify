@@ -1,0 +1,59 @@
+module Scopes
+
+import Data.Text
+
+-- Two invented groups. The same group can be chosen for several purposes.
+data Group = A | B
+data Purpose = Representation | Evidence | Relief
+
+record Population (purpose : Purpose) where
+  constructor Include
+  groups : List Group
+
+record Plan where
+  constructor Decide
+  represented : Population Representation
+  compared : Population Evidence
+  recipients : Population Relief
+
+-- One list controls every decision in the first design.
+shared : List Group → Plan
+shared selection = Decide (Include selection) (Include selection) (Include selection)
+
+-- In the second, change one choice at a time.
+represent : Population Representation → Plan → Plan
+represent claimants plan = { represented := claimants } plan
+
+award : Population Relief → Plan → Plan
+award beneficiaries plan = { recipients := beneficiaries } plan
+
+-- Accidentally using the represented population as the comparison must fail.
+failing "Mismatch between: Representation and Evidence."
+  confused : Population Representation → Population Relief → Plan
+  confused claimants beneficiaries = Decide claimants claimants beneficiaries
+
+render : List Group → Text
+render groups = joinBy "+" (map name groups)
+  where
+    name : Group → Text
+    name A = "A"
+    name B = "B"
+
+row : Text → Plan → Text
+row name plan =
+  joinBy "\t" [name, render (groups (represented plan)),
+               render (groups (compared plan)), render (groups (recipients plan))]
+
+export
+plans : Text
+plans =
+  let wide = shared [A, B]
+      narrower_claim = represent (Include [A]) wide in
+  unlines ["record\trepresented\tcompared\trecipients",
+           row "original" wide,
+           row "shared" (shared [A]),
+           row "representation-only" narrower_claim,
+           row "separate" (award (Include [A]) narrower_claim)]
+
+main : IO ()
+main = putStr plans

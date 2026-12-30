@@ -1,0 +1,9 @@
+typed	code_points	string_equal	converted_latin	converted_equal	integer_equal
+42	U+0034 U+0032	1	42	1	1
+٤٢	U+0664 U+0662	0	42	1	1
+4٢	U+0034 U+0662	0	42	1	1
+٤2	U+0664 U+0032	0	42	1	1
+042	U+0030 U+0034 U+0032	0	042	0	1
+٠٤٢	U+0660 U+0664 U+0662	0	042	0	1
+43	U+0034 U+0033	0	43	0	0
+٤٣	U+0664 U+0663	0	43	0	0
