@@ -1,0 +1,5 @@
+record	represented	compared	recipients
+original	A+B	A+B	A+B
+shared	A	A	A
+representation-only	A	A+B	A+B
+separate	A	A+B	A

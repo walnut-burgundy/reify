@@ -1,4 +1,4 @@
-record	wider-evidence	comparison-for-claim	black-men-excluded-from-relief
-DeGraffenreid	in-scope	obstacle	?
-Moore	out-of-scope	obstacle	?
-Travenol	in-scope	available	yes
+record	wider-evidence	comparison-for-claim	black-men-excluded-from-relief	plaintiff-scope
+DeGraffenreid	in-scope	obstacle	?	out-of-scope
+Moore	out-of-scope	obstacle	?	out-of-scope
+Travenol	in-scope	available	yes	in-scope

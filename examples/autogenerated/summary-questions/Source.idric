@@ -36,6 +36,27 @@ bit : Bool → Text
 bit True = "1"
 bit False = "0"
 
+record Verdicts where
+  constructor Mark
+  arithmetic : Text
+  historical : Text
+  exact : Text
+  mixed : Text
+
+-- An edit can produce a string outside the table. Mark it by the same rules.
+evaluate : List Char → Verdicts
+evaluate digits =
+  let normalized = map common_digit digits in
+  Mark (bit (pack (dropWhile (≟ '0') normalized) ≟ "42"))
+       (bit (pack normalized ≟ "42"))
+       (bit (pack digits ≟ "42"))
+       (bit (any western digits && any arabic_indic digits))
+
+-- Fixed-width output, one bit per question in the order above.
+four_bits : Verdicts → Text
+four_bits scores =
+  arithmetic scores ++ historical scores ++ exact scores ++ mixed scores
+
 -- Extra columns allow a reader to supply a further question on the same rows.
 annotations : List Text → List Text → List (Text, Maybe Text)
 annotations names values = zip names (map (\v ⇒ if v ≟ "?" then Nothing else Just v) values)
@@ -44,20 +65,22 @@ hedy : List Text → List Text → Either Text Row
 hedy names (typed :: points :: spelling :: converted :: comparison :: integer :: extra) = do
   let digits = unpack typed
   let normalized = map common_digit digits
-  let exact = bit (typed ≟ "42")
-  let historical = bit (pack normalized ≟ "42")
-  let arithmetic = bit (pack (dropWhile (≟ '0') normalized) ≟ "42")
-  let mixed = bit (any western digits && any arabic_indic digits)
-  let after_edit = bit (pack (change_first digits) ≟ "42")
+  let original = evaluate digits
+  let edited = evaluate (change_first digits)
   if not (all (\digit ⇒ western digit || arabic_indic digit) digits)
      then Left ("Unsupported digit in " ++ typed)
-     else if not ([unwords (map point digits), exact, pack normalized, historical, arithmetic] ≟
+     else if not ([unwords (map point digits), exact original, pack normalized,
+                   historical original, arithmetic original] ≟
                   [points, spelling, converted, comparison, integer])
        then Left ("Disagreement with historical table at " ++ typed)
        else Right (Observed typed (
-         [("typed", Just typed), ("arithmetic", Just arithmetic),
-          ("historical", Just historical), ("exact", Just exact),
-          ("mixed", Just mixed), ("after-edit-exact", Just after_edit),
+         [("typed", Just typed), ("arithmetic", Just (arithmetic original)),
+          ("historical", Just (historical original)), ("exact", Just (exact original)),
+          ("arabic-tail", Just (bit (any arabic_indic (drop 1 digits)))),
+          ("mixed", Just (mixed original)), ("after-edit-exact", Just (exact edited)),
+          ("after-edit-mixed", Just (mixed edited)),
+          ("after-edit", Just (four_bits edited)),
+          ("after-all", Just (four_bits (evaluate normalized))),
           ("intent", Nothing)] ++ annotations names extra))
 hedy _ _ = Left "Expected a Hedy answer"
 

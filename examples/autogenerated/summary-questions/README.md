@@ -1,5 +1,12 @@
 # What may a summary forget?
 
+Start with [a programming lesson](#which-answers-count-as-42) or
+[a design question suggested by reading Kimberlé Crenshaw](#who-stays-in-the-comparison).
+In both experiments, try to find two inputs that agree on everything
+you saved and disagree on something you want to know.
+
+## Which answers count as 42?
+
 A learner types `٤٢`. Another types `4٢`. Both strings represent 42.
 Both pass [Hedy’s July 2022 comparison](https://github.com/isomorphisms/feminist/blob/9141c9d47e4e55c6fb4ef451e5b1778e68f60b79/programming/forty-two.md#how-the-answer-got-marked).
 Neither copies `42` exactly. If we kept those three verdicts we would
@@ -38,10 +45,56 @@ That last edit is defined on every row. `4٢` stays `4٢` while `٤2` becomes
 `42`. Even the five classes fail to determine the exact-copy verdict after
 this edit. A sixth class suffices for this further question on these rows.
 
+### Can we update all four answers without the original string?
+
+Try `answers.tsv after-edit arithmetic historical exact mixed`. Each
+four-bit result answers the same four questions **after** converting the first
+digit. The edit can produce a string outside our original list. We mark
+that string directly.
+
+| Same old code | Originals | After converting the first digit | New codes |
+| --- | --- | --- | --- |
+| 1101 | `4٢`, `٤2` | `4٢`, `42` | 1101, 1110 |
+| 1000 | `042`, `٠٤٢` | `042`, `0٤٢` | 1000, 1001 |
+| 0000 | `43`, `٤٣` | `43`, `4٣` | 0000, 0001 |
+
+In the last two rows the exact-copy verdict stays false either way.
+Only the mixed-digit question exposes the difference. There are six
+distinct edited codes. Keeping **both** the old and edited codes requires
+[eight classes](edit.expected.tsv). On this sample every input now
+stands alone.
+
+Change `after-edit` to `after-all` to convert every digit. Now the old
+code suffices. From `(arithmetic, historical, exact, mixed)` we get
+`(arithmetic, historical, historical, 0)`. The historical comparison
+already converted all digits before checking for an exact match.
+
 In a copy of the TSV, append a column named `final-western` and enter
 `1 0 0 1 1 0 1 0` down it, one value per row. Ask that question in
 place of `after-edit-exact`. It also separates the mixed pair. Which
 two other pairs does it separate? [Check the prediction](Check.idric).
+
+Keeping that extra bit with the old four answers lets us predict the
+four edited verdicts on the eight rows. Try two more strings, `0٤2` and `٠42`.
+Both have a leading zero, mix digits and end in Western `2`. Converting
+the first digit leaves the first string mixed and turns the second
+into `042`. This proposed repair fails on the enlarged sample.
+
+### A bit that works for any length
+
+Ask whether **any Arabic-Indic digit occurs after the first position**.
+Try `answers.tsv after-edit arithmetic historical arabic-tail`.
+
+The first digit will be Western. The answer to our new question is
+therefore exactly the mixed-digit verdict after the edit. Arithmetic
+and historical equality stay fixed. Exact copying succeeds precisely
+when historical equality holds and no Arabic-Indic digit remains.
+This reasoning covers every nonempty string over the two supported
+digit sets. [The check](Check.idric) exercises the ten examples.
+
+Thus one extra bit suffices alongside the old verdicts. Zero extra bits
+fail on `43` and `٤٣`. For predicting just the edited verdicts we can
+even drop the old exact-copy and mixed-digit bits.
 
 ## Two summaries with two classes apiece
 
@@ -65,8 +118,9 @@ first and second passages go together until the reader asks how the
 obstacle arose. **Neither two-class summary determines the other.**
 
 One objection worth trying is that evidence counts as in scope only
-when the plaintiffs can use it for their claim. On that reading, change
-the first `in-scope` to `out-of-scope` in a copy and repeat both runs.
+when the plaintiffs can use it for their claim. The separate
+`plaintiff-scope` column codes this reading. Only *DeGraffenreid*
+changes. Substitute that column for `wider-evidence` in both runs.
 Both witnesses disappear. The program can check the consequence of
 this reading. Deciding whether it conceals the use made of white women’s
 employment takes us back to the passage.
@@ -78,6 +132,55 @@ pair with the same input and different answers. Ask
 `comparisons.tsv black-men-excluded-from-relief wider-evidence`.
 The two question marks mean those excerpts supply no answer. Nothing
 follows about the complete case records.
+
+## Who stays in the comparison?
+
+In [Crenshaw’s account of *Travenol*, pp. 147–48](https://ideas.wharton.upenn.edu/wp-content/uploads/2018/07/Crenshaw-1989.pdf#page=10),
+the plaintiffs could use statistics about a wider pattern of discrimination.
+They could not represent Black men, who were also excluded from relief.
+Her argument suggests a test for a program that uses one population for
+all three purposes. **Can we narrow representation and relief while
+leaving the comparison alone?**
+
+[Scopes.idric](Scopes.idric) tries two designs on invented groups A and B.
+The [four plans](scopes.tsv) below are possible program states. The
+second and fourth rows implement rival responses to the same request.
+
+| Plan | Represented | Compared | Receive relief |
+| --- | --- | --- | --- |
+| Original | A+B | A+B | A+B |
+| One shared selection | A | A | A |
+| Change representation first | A | A+B | A+B |
+| Then change relief separately | A | A+B | A |
+
+Try `scopes.tsv compared represented recipients`. A record of who was
+represented and who received relief makes the two responses look identical.
+Only the shared selection loses B from the comparison. Now try
+`scopes.tsv recipients represented compared` to detect the last change.
+
+Three ordinary lists can express all four plans. Idriç adds a check at
+the point of use. A value marked for representation cannot silently fill
+the evidence argument. The compiler must reject that substitution in
+`confused`. The same groups may still be chosen explicitly for both roles.
+Deliberately putting the wrong groups into a correctly typed selection
+passes the compiler. [The independent table check](Check.idric) catches
+one such mistake.
+
+### Where did the philosophy enter?
+
+Crenshaw supplied a reason to try to break the shared selection. The
+three roles are our proposed interpretation. A reader can dispute the
+interpretation even if every check passes. The experiment leaves open
+whether a library of these types suffices for other disputes.
+
+Hedy serves a different purpose here. [Its Dutch grammar](https://github.com/hedyorg/hedy/blob/369f65f97dd8f44095c5ef82ecb5bb80c61ae331/grammars-Total/level8.nl-Total.lark#L119-L120)
+accepts `herhaal` and `repeat` for [one operation](https://github.com/hedyorg/hedy/blob/369f65f97dd8f44095c5ef82ecb5bb80c61ae331/grammars-Total/level8.nl-Total.lark#L65).
+That is a useful [idea to try in Idriç](https://github.com/isomorphisms/Idric/issues/171).
+In [§2.1 of their essay](https://vetss.org.uk/wp-content/uploads/sites/165/2025/04/A-case-for-feminism.pdf#page=4),
+Felienne Hermans and Ari Schlesinger use the digit rule to ask how the
+designer’s experience shapes what seems obvious. Hermans also
+[describes how the response to multilingual Hedy helped prompt the essay](https://vetss.org.uk/wp-content/uploads/sites/165/2025/04/A-case-for-feminism.pdf#page=12).
+That account leaves the philosophical origins of the keyword rule open.
 
 ## Other comparisons
 

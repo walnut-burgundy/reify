@@ -3,6 +3,7 @@ module Check
 import Ask
 import Data.List
 import Data.Text
+import Scopes
 import System
 import System.File
 
@@ -32,6 +33,11 @@ incomplete : List Text → Bool
 incomplete rows = elem "incomplete" rows && not (elem "preserved" rows) &&
                   not (any (isPrefixOf "after\t") rows)
 
+preserves_two_classes : List Text → Bool
+preserves_two_classes rows =
+  elem "before\t2" rows && elem "after\t2" rows &&
+  elem "preserved" rows && null (witnesses rows)
+
 covering
 main : IO ()
 main = do
@@ -49,6 +55,22 @@ main = do
   let edited = report hedy (old ++ ["mixed"]) "after-edit-exact"
   check "change only the first digit"
     (witnesses edited ≟ ["discarded\t1\t1\t0\t1\t4٢\t0\t٤2\t1"] && elem "after\t6" edited)
+  let four = old ++ ["mixed"]
+  expected_edit ← read_input "edit.expected.tsv"
+  check "old and edited verdicts together require eight classes"
+    (investigate hedy four "after-edit" ≟ Right expected_edit)
+  check "edited verdicts alone have six distinct values"
+    (elem "after\t6" (report hedy [] "after-edit"))
+  let remaining = report hedy (four ++ ["after-edit-exact"]) "after-edit-mixed"
+  check "predicting exact copying leaves two more pairs unresolved"
+    (elem "before\t6" remaining && elem "after\t8" remaining &&
+     witnesses remaining ≟ ["discarded\t1\t0\t0\t0\t0\t042\t0\t٠٤٢\t1",
+                            "discarded\t0\t0\t0\t0\t0\t43\t0\t٤٣\t1"])
+  let all_digits = report hedy four "after-all"
+  check "converting every digit needs no split"
+    (elem "preserved" all_digits && elem "after\t5" all_digits &&
+     elem "class\t1\t1\t0\t1\t1110\t4٢\t٤2" all_digits &&
+     elem "after\t3" (report hedy [] "after-all"))
   let retained = report hedy ["typed"] "mixed"
   check "retained strings"
     (elem "preserved" retained && elem "after\t8" retained && null (witnesses retained))
@@ -63,6 +85,21 @@ main = do
      ["discarded\t1\t1\t0\t1\t4٢\t0\t٤2\t1",
       "discarded\t1\t0\t0\t0\t042\t1\t٠٤٢\t0",
       "discarded\t0\t0\t0\t0\t43\t1\t٤٣\t0"])
+  let repaired = four ++ ["final-western"]
+  check "the last digit repairs prediction on the original eight"
+    (elem "preserved" (report extra repaired "after-edit"))
+  let longer = extra ++ "0٤2\tU+0030 U+0664 U+0032\t0\t042\t0\t1\t1\n" ++
+                        "٠42\tU+0660 U+0034 U+0032\t0\t042\t0\t1\t1\n"
+  check "two longer mixed strings defeat that repair"
+    (witnesses (report longer repaired "after-edit") ≟
+      ["discarded\t1\t0\t0\t1\t1\t0٤2\t1001\t٠42\t1000"])
+  let sufficient = report longer ["arithmetic", "historical", "arabic-tail"] "after-edit"
+  check "one bit about the suffix predicts the edit on all ten rows"
+    (elem "preserved" sufficient &&
+     dropWhile (\line ⇒ not (line ≟ "after\t6")) sufficient ≟
+       ["after\t6", "class\t1\t1\t0\t1110\t42\t٤2", "class\t1\t1\t1\t1101\t٤٢\t4٢",
+        "class\t1\t0\t0\t1000\t042\t٠42", "class\t1\t0\t1\t1001\t٠٤٢\t0٤2",
+        "class\t0\t0\t0\t0000\t43", "class\t0\t0\t1\t0001\t٤٣"])
   money ← read_input "receipts.tsv"
   check "same total"
     (witnesses (report money ["total"] "first") ≟ ["discarded\t110\tpay-first\t70\tpay-second\t60"])
@@ -76,6 +113,18 @@ main = do
   check "the reverse fails on a different pair"
     (elem "before\t2" by_use && elem "after\t3" by_use && witnesses by_use ≟
      ["discarded\tobstacle\tDeGraffenreid\tin-scope\tMoore\tout-of-scope"])
+  check "a different reading removes both disagreements"
+    (preserves_two_classes (report cases ["plaintiff-scope"] "comparison-for-claim") &&
+     preserves_two_classes (report cases ["comparison-for-claim"] "plaintiff-scope"))
+  expected_plans ← read_input "scopes.tsv"
+  check "compare one shared population with separate choices" (plans ≟ expected_plans)
+  let scope_test = report plans ["represented", "recipients"] "compared"
+  check "same represented group and same relief can hide a changed comparison"
+    (elem "before\t3" scope_test && elem "after\t4" scope_test &&
+     witnesses scope_test ≟ ["discarded\tA\tA\tshared\tA\tseparate\tA+B"])
+  check "who receives relief can vary independently too"
+    (witnesses (report plans ["represented", "compared"] "recipients") ≟
+     ["discarded\tA\tA+B\trepresentation-only\tA+B\tseparate\tA"])
   let relief = report cases ["wider-evidence"] "black-men-excluded-from-relief"
   check "silence in two passages" (incomplete relief && null (witnesses relief) &&
         elem "unobserved\tDeGraffenreid\tMoore" relief)
