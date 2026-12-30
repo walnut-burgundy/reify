@@ -1,0 +1,107 @@
+module Check
+
+import Ask
+import Data.List
+import Data.Text
+import System
+import System.File
+
+-- Expectations are written independently of the grouping code.
+covering
+check : Text → Bool → IO ()
+check name True = putStrLn ("PASS\t" ++ name)
+check name False = die ("FAIL\t" ++ name)
+
+covering
+load : Text → IO Text
+load path = do
+  Right content ← readFile path
+    | Left problem ⇒ die (show problem)
+  pure content
+
+report : Text → List Text → Text → List Text
+report source kept question =
+  case investigate source kept question of
+    Left _ ⇒ []
+    Right result ⇒ lines result
+
+witnesses : List Text → List Text
+witnesses = filter (isPrefixOf "discarded\t")
+
+incomplete : List Text → Bool
+incomplete rows = elem "incomplete" rows && not (elem "preserved" rows) &&
+                  not (any (isPrefixOf "after\t") rows)
+
+covering
+main : IO ()
+main = do
+  [_, directory] ← getArgs
+    | _ ⇒ die "Expected path to example directory"
+  let read_input = \name ⇒ load (directory ++ "/" ++ name)
+  hedy ← read_input "answers.tsv"
+  expected ← read_input "mixed.expected.tsv"
+  let old = ["arithmetic", "historical", "exact"]
+  check "all memberships, old answers and both mixed pairs"
+    (investigate hedy old "mixed" ≟ Right expected)
+  let one_bit = report hedy ["arithmetic"] "historical"
+  check "arithmetic alone"
+    (length (witnesses one_bit) ≟ 8 && elem "discarded\t1\t42\t1\t042\t0" one_bit)
+  let edited = report hedy (old ++ ["mixed"]) "after-edit-exact"
+  check "change only the first digit"
+    (witnesses edited ≟ ["discarded\t1\t1\t0\t1\t4٢\t0\t٤2\t1"] && elem "after\t6" edited)
+  let retained = report hedy ["typed"] "mixed"
+  check "retained strings"
+    (elem "preserved" retained && elem "after\t8" retained && null (witnesses retained))
+  let intent = report hedy ["typed"] "intent"
+  check "even a singleton has no keyboard history"
+    (incomplete intent && null (witnesses intent) &&
+     elem "unobserved\t42\t٤٢\t4٢\t٤2\t042\t٠٤٢\t43\t٤٣" intent)
+  let extra = unlines (zipWith (\row, value ⇒ row ++ "\t" ++ value)
+        (lines hedy) ["final-western","1","0","0","1","1","0","1","0"])
+  check "reader adds a column"
+    (witnesses (report extra (old ++ ["mixed"]) "final-western") ≟
+     ["discarded\t1\t1\t0\t1\t4٢\t0\t٤2\t1",
+      "discarded\t1\t0\t0\t0\t042\t1\t٠٤٢\t0",
+      "discarded\t0\t0\t0\t0\t43\t1\t٤٣\t0"])
+  money ← read_input "receipts.tsv"
+  check "same total"
+    (witnesses (report money ["total"] "first") ≟ ["discarded\t110\tpay-first\t70\tpay-second\t60"])
+  check "spending absent" (incomplete (report money ["first","second"] "clothing"))
+  cases ← read_input "comparisons.tsv"
+  let by_scope = report cases ["wider-evidence"] "comparison-for-claim"
+  let by_use = report cases ["comparison-for-claim"] "wider-evidence"
+  check "one way to group the disputes"
+    (elem "before\t2" by_scope && elem "after\t3" by_scope && witnesses by_scope ≟
+     ["discarded\tin-scope\tDeGraffenreid\tobstacle\tTravenol\tavailable"])
+  check "the reverse fails on a different pair"
+    (elem "before\t2" by_use && elem "after\t3" by_use && witnesses by_use ≟
+     ["discarded\tobstacle\tDeGraffenreid\tin-scope\tMoore\tout-of-scope"])
+  let relief = report cases ["wider-evidence"] "black-men-excluded-from-relief"
+  check "silence in two passages" (incomplete relief && null (witnesses relief) &&
+        elem "unobserved\tDeGraffenreid\tMoore" relief)
+  patches ← read_input "patches.tsv"
+  check "changing the neighbor" (elem "after\t2" (report patches ["left"] "right") &&
+        incomplete (report patches ["left","right"] "perceived-left"))
+  edits ← read_input "edits.tsv"
+  check "same rejection"
+    (witnesses (report edits ["first-verdict"] "after-restoring-target") ≟
+     ["discarded\tPLAN-TARGET\tfull-exchange\tPLAN-TARGET-ABI\tone-field-change\tFIXTURE_PASS"])
+  let partial_rows = "record\tq\na\tyes\nb\t?\nc\tno\n"
+  let partial_result = report partial_rows [] "q"
+  check "gap and known disagreement coexist"
+    (incomplete partial_result && elem "unobserved\tb" partial_result &&
+     witnesses partial_result ≟ ["discarded\ta\tyes\tc\tno"])
+  check "old key must exist"
+    (investigate partial_rows ["q"] "q" ≟ Left "Missing old answer for b on q")
+  check "a typo is not an observation"
+    (investigate hedy old "mixe" ≟ Left "Unknown question mixe")
+  check "no silent overwrite"
+    (investigate "record\tq\na\t0\na\t1\n" [] "q" ≟ Left "Repeated record")
+  check "no ragged rows"
+    (investigate "record\tq\na\n" [] "q" ≟ Left "Expected nonempty rectangular table")
+  check "a reader cannot shadow a built-in answer"
+    (investigate (unlines (zipWith (\row, v ⇒ row ++ "\t" ++ v)
+      (lines hedy) ("mixed" :: replicate 8 "0"))) old "mixed" ≟ Left "Repeated question")
+  check "bad reference verdict"
+    (investigate (hedy ++ "44\tU+0034 U+0034\t0\t44\t0\t1\n") old "mixed" ≟
+      Left "Disagreement with historical table at 44")

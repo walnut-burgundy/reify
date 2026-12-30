@@ -1,0 +1,15 @@
+kept	arithmetic	historical	exact
+ask	mixed
+before	4
+class	1	1	1	42
+class	1	1	0	٤٢	4٢	٤2
+class	1	0	0	042	٠٤٢
+class	0	0	0	43	٤٣
+discarded	1	1	0	٤٢	0	4٢	1
+discarded	1	1	0	٤٢	0	٤2	1
+after	5
+class	1	1	1	0	42
+class	1	1	0	0	٤٢
+class	1	1	0	1	4٢	٤2
+class	1	0	0	0	042	٠٤٢
+class	0	0	0	0	43	٤٣

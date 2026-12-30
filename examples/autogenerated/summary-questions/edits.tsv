@@ -1,0 +1,3 @@
+record	first-verdict	after-restoring-target
+full-exchange	PLAN-TARGET	PLAN-TARGET-ABI
+one-field-change	PLAN-TARGET	FIXTURE_PASS

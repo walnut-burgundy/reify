@@ -1,0 +1,108 @@
+module Source
+
+import Data.List
+import Data.List1
+import Data.Text
+
+public export
+record Row where
+  constructor Observed
+  label : Text
+  answers : List (Text, Maybe Text)
+
+-- These are the only two digit ranges in the supplied table.
+western : Char → Bool
+western digit = '0' <= digit && digit <= '9'
+
+arabic_indic : Char → Bool
+arabic_indic digit = '٠' <= digit && digit <= '٩'
+
+common_digit : Char → Char
+common_digit digit =
+  if arabic_indic digit
+     then chr (ord digit − ord '٠' + ord '0')
+     else digit
+
+point : Char → Text
+point digit =
+  (if western digit then "U+003" else "U+066") ++ singleton (common_digit digit)
+
+-- One total edit, including for an answer already starting in Western digits.
+change_first : List Char → List Char
+change_first [] = []
+change_first (digit :: rest) = common_digit digit :: rest
+
+bit : Bool → Text
+bit True = "1"
+bit False = "0"
+
+-- Extra columns allow a reader to supply a further question on the same rows.
+annotations : List Text → List Text → List (Text, Maybe Text)
+annotations names values = zip names (map (\v ⇒ if v ≟ "?" then Nothing else Just v) values)
+
+hedy : List Text → List Text → Either Text Row
+hedy names (typed :: points :: spelling :: converted :: comparison :: integer :: extra) = do
+  let digits = unpack typed
+  let normalized = map common_digit digits
+  let exact = bit (typed ≟ "42")
+  let historical = bit (pack normalized ≟ "42")
+  let arithmetic = bit (pack (dropWhile (≟ '0') normalized) ≟ "42")
+  let mixed = bit (any western digits && any arabic_indic digits)
+  let after_edit = bit (pack (change_first digits) ≟ "42")
+  if not (all (\digit ⇒ western digit || arabic_indic digit) digits)
+     then Left ("Unsupported digit in " ++ typed)
+     else if not ([unwords (map point digits), exact, pack normalized, historical, arithmetic] ≟
+                  [points, spelling, converted, comparison, integer])
+       then Left ("Disagreement with historical table at " ++ typed)
+       else Right (Observed typed (
+         [("typed", Just typed), ("arithmetic", Just arithmetic),
+          ("historical", Just historical), ("exact", Just exact),
+          ("mixed", Just mixed), ("after-edit-exact", Just after_edit),
+          ("intent", Nothing)] ++ annotations names extra))
+hedy _ _ = Left "Expected a Hedy answer"
+
+receipts : List Text → Either Text Row
+receipts [name, first, second] = do
+  if all western (unpack (first ++ second)) then pure () else Left "Expected whole pounds"
+  Just a ← pure (the (Maybe Number) (parsePositive first))
+    | Nothing ⇒ Left "Expected first receipt in pounds"
+  Just b ← pure (the (Maybe Number) (parsePositive second))
+    | Nothing ⇒ Left "Expected second receipt in pounds"
+  Right (Observed name
+    [("first", Just (show a)), ("second", Just (show b)),
+     ("total", Just (show (a + b))), ("clothing", Nothing)])
+receipts _ = Left "Expected two receipts"
+
+-- An editable reader's table. Only an explicit question mark means absent.
+reading : List Text → List Text → Either Text Row
+reading names (name :: values) =
+  Right (Observed name (annotations names values))
+reading _ [] = Left "Missing record"
+
+decoder : List Text → Either Text (List Text → Either Text Row)
+decoder ("typed" :: "code_points" :: "string_equal" :: "converted_latin" ::
+         "converted_equal" :: "integer_equal" :: names) = Right (hedy names)
+decoder ["household", "first", "second"] = Right receipts
+decoder ("record" :: names) = if null names then Left "Expected question names" else Right (reading names)
+decoder _ = Left "Unknown source header"
+
+fields : Text → List Text
+fields line = forget (split (≟ '\t') line)
+
+export
+read_rows : Text → Either Text (List Row)
+read_rows source = do
+  header :: body ← pure (map fields (lines source))
+    | [] ⇒ Left "Empty input"
+  if null body || any (elem "") (header :: body) ||
+     not (all (\row ⇒ length row ≟ length header) body)
+     then Left "Expected nonempty rectangular table"
+     else pure ()
+  if elem "?" header then Left "Expected question names" else pure ()
+  if nub header ≟ header then pure () else Left "Repeated column"
+  decode ← decoder header
+  rows ← traverse decode body
+  if any (\row ⇒ let names = map fst (answers row) in not (names ≟ nub names)) rows
+    then Left "Repeated question" else pure ()
+  let labels = map label rows
+  if nub labels ≟ labels then Right rows else Left "Repeated record"

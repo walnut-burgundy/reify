@@ -1,0 +1,114 @@
+module Ask
+
+import Data.List
+import Data.Maybe
+import Data.Text
+import Decidable.Equality
+import Source
+import System
+import System.File
+
+record Summary where
+  constructor Code
+  source_name : Text
+  key : List Text
+
+record Answer where
+  constructor Known
+  before : Summary
+  value : Text
+
+-- Absence cannot serve as either side of a counterexample.
+record Witness where
+  constructor Discarded
+  left : Answer
+  right : Answer
+  shared : key (before left) = key (before right)
+  different : Not (value left = value right)
+
+compare_answers : Answer → Answer → Maybe Witness
+compare_answers x y =
+  case decEq (key (before x)) (key (before y)) of
+    No _ ⇒ Nothing
+    Yes same ⇒ case decEq (value x) (value y) of
+      Yes _ ⇒ Nothing
+      No distinct ⇒ Just (Discarded x y same distinct)
+
+counterexamples : List Answer → List Witness
+counterexamples [] = []
+counterexamples (first :: rest) =
+  mapMaybe (compare_answers first) rest ++ counterexamples rest
+
+ask : Row → Text → Either Text (Maybe Text)
+ask row question = case lookup question (answers row) of
+  Nothing ⇒ Left ("Unknown question " ++ question)
+  Just answer ⇒ Right answer
+
+project : Row → List Text → Either Text Summary
+project row kept = do
+  values ← traverse required kept
+  Right (Code (label row) values)
+  where
+    required : Text → Either Text Text
+    required question = do
+      Just answer ← ask row question
+        | Nothing ⇒ Left ("Missing old answer for " ++ label row ++ " on " ++ question)
+      Right answer
+
+probe : List Text → Text → Row → Either Text (Summary, Maybe Answer)
+probe kept question row = do
+  old ← project row kept
+  answer ← ask row question
+  Right (old, map (Known old) answer)
+
+refine : Answer → Summary
+refine answer =
+  Code (source_name (before answer)) (key (before answer) ++ [value answer])
+
+partition_lines : Text → List Summary → List Text
+partition_lines stage rows =
+  let keys = nub (map key rows) in
+    (stage ++ "\t" ++ show (length keys)) :: map members keys
+  where
+    members : List Text → Text
+    members code = joinBy "\t" (["class"] ++ code ++
+        map source_name (filter (\row ⇒ key row ≟ code) rows))
+
+explain : Witness → Text
+explain (Discarded x y _ _) =
+  joinBy "\t" (["discarded"] ++ key (before x) ++
+               [source_name (before x), value x, source_name (before y), value y])
+
+export
+investigate : Text → List Text → Text → Either Text Text
+investigate source kept question = do
+  if nub kept ≟ kept then pure () else Left "Repeated old question"
+  rows ← read_rows source
+  results ← traverse (probe kept question) rows
+  let known = mapMaybe snd results
+  let gaps = [source_name old | (old, answer) ← results, isNothing answer]
+  let witnesses = counterexamples known
+  let conclusion = if null gaps
+        then (if null witnesses then ["preserved"] else []) ++
+             partition_lines "after" (map refine known)
+        else [joinBy "\t" ("unobserved" :: gaps), "incomplete"]
+  Right (unlines ([joinBy "\t" ("kept" :: kept), "ask\t" ++ question] ++
+         partition_lines "before" (map fst results) ++
+         map explain witnesses ++ conclusion))
+
+covering
+refuse : Text → IO ()
+refuse message = do
+  _ ← fPutStrLn stderr message
+  exitFailure
+
+covering
+main : IO ()
+main = do
+  _ :: path :: question :: kept ← getArgs
+    | _ ⇒ refuse "Expected TABLE QUESTION [KEPT ...]"
+  Right source ← readFile path
+    | Left problem ⇒ refuse (show problem)
+  case investigate source kept question of
+    Left problem ⇒ refuse problem
+    Right report ⇒ putStr report
